@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-01  
 **Target Release**: `OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026` (`0x100022efL`)  
-**Scope**: Upstream OpenSSL Nov–Dec 2026 Vulnerability Triage (16 Advisories Analyzed), `1.0.2zt` Security Patches (`CVE-2026-107493`, `CVE-2026-107496`), Defense-in-Depth Concurrency Hardening (`CVE-2026-121482`), Regression Tests, Patch Engine Fixes & Synchronization, and Documentation Alignment.
+**Scope**: Upstream OpenSSL Nov–Dec 2026 Vulnerability Triage (16 Advisories Analyzed), `1.0.2zt` Security Patches (`CVE-2026-107493`, `CVE-2026-107496`), Defense-in-Depth Concurrency Hardening (`CVE-2026-121482`), Regression Tests, Version-Isolated Patch Engines (`1.0.2zr`, `1.0.2zs`, `1.0.2zt`), and Documentation Alignment.
 
 ---
 
@@ -35,7 +35,7 @@ All 16 OpenSSL advisories published during November–December 2026 (`20261110`,
 | **2. Resource & Concurrency** | 7. Concurrency Review | **PASS** | Eliminated shared write to `dp->distpoint->dpname` during `crl_crldp_check()`, making concurrent X.509 CRL verification on shared `X509 *` immutable |
 | **2. Resource & Concurrency** | 8. Thread Safety Review | **PASS** | Verified `leaf_ok->crldp[i]->distpoint->dpname == NULL` post-verification; `crldp_names` lives solely on the per-verification stack inside `check_cert()` |
 | **3. Code Hygiene** | 9. Dead Code Review | **PASS** | Removed duplicate `Version label unofficial` status print from `u-to-zt`; removed shared mutating `DIST_POINT_set_dpname()` block from `crl_crldp_check()` |
-| **3. Code Hygiene** | 10. Duplicate Code Review | **PASS** | Consolidated relative CRLDP full-name resolution into `crldp_full_name()`; synchronized scripts share canonical C89 hunks generated from single source of truth |
+| **3. Code Hygiene** | 10. Duplicate Code Review | **PASS** | Consolidated relative CRLDP full-name resolution into `crldp_full_name()`; separated legacy `1.0.2zr`/`1.0.2zs` scripts from `1.0.2zt` so all 6 `.sh` scripts have independent version scope and unique SHA-256 hashes |
 | **3. Code Hygiene** | 11. Circular Dependency Review | **PASS** | Zero new header dependencies added in production C modules; test header `<openssl/rsa.h>` strictly guarded behind `#ifndef OPENSSL_NO_RSA` |
 | **4. Security & Trust** | 12. Security CVE/CWE Review | **PASS** | Covers CWE-416 (`CVE-2026-107493`), CWE-835 (`CVE-2026-107496`), and CWE-407 / CWE-362 (`CVE-2026-121482`) plus all 40 prior `1.0.2zs` CVEs |
 | **4. Security & Trust** | 13. Input Validation Review | **PASS** | Checks `dp == NULL`, `dp->distpoint == NULL`, `sk_X509_NAME_ENTRY_num(frag) > 1024`, `i2d_X509_NAME(dpname, NULL) < 0`, `full_names >= MAX_DP_NAMES`, `BN_cmp(order, BN_value_one()) <= 0` |
@@ -47,14 +47,14 @@ All 16 OpenSSL advisories published during November–December 2026 (`20261110`,
 | **5. Architecture & Structure** | 19. Integration Review | **PASS** | `crl_crldp_check()` -> `get_crldp_full_names()` -> `idp_check_dp()` and `get_crl_sk()` -> `get_crl_delta()` -> `check_cert()` verified end-to-end under `make test` |
 | **5. Architecture & Structure** | 20. Dependency Review | **PASS** | Script Phase 6 uses serial `make` (`env -u CPPFLAGS -u LDFLAGS`) eliminating OpenSSL 1.0.2 parallel `ar r libcrypto.a` race and external header interference |
 | **6. Compatibility** | 21. API Compatibility Review | **PASS** | Zero changes to public function signatures or struct layouts (`DIST_POINT_NAME`, `X509_STORE_CTX`, `X509_INFO`, `EC_KEY`) |
-| **6. Compatibility** | 22. Backward Compatibility Review | **PASS** | Patch scripts support idempotent transitions from `1.0.2u`, `1.0.2zl`, `1.0.2zs`, and `1.0.2zt`; legacy wrappers (`*zs.sh`, `*zr.sh`) kept working & synced |
+| **6. Compatibility** | 22. Backward Compatibility Review | **PASS** | `1.0.2zt` scripts support idempotent transitions from `1.0.2u`, `1.0.2zl`, `1.0.2zr`, `1.0.2zs`, and `1.0.2zt`; legacy `1.0.2zr` and `1.0.2zs` scripts remain strictly scoped with downgrade guards, `VFS` dry-run, and `--rollback` |
 | **6. Compatibility** | 23. Scalability Review | **PASS** | Bounds per-certificate relative CRLDP memory/CPU to `<= 16` relative DPs (`<= 1024` fragments each) and removes lock contention on shared certificates |
 | **7. Quality & Assurance** | 24. Linter Review | **PASS** | `clang -fsyntax-only -Wall -Wextra -std=c89` clean on new code; `cppcheck` clean on `pem_info.c`, `ec_key.c`, `ectest.c`, `verify_extra_test.c`; `shellcheck`, `shfmt -d`, `markdownlint` clean |
 | **7. Quality & Assurance** | 25. Coding Standard Review | **PASS** | Adheres to OpenSSL K&R 4-space C89 formatting and strict `set -Eeuo pipefail` tab-indented Bash conventions |
 | **7. Quality & Assurance** | 26. Maintainability Review | **PASS** | Canonical `ALSYUNDAWY-CVE-2026-107493`, `ALSYUNDAWY-CVE-2026-107496`, `ALSYUNDAWY-CVE-2026-121482` markers + synchronized `NEWS`, `CHANGES`, `CHANGELOG.md`, `DOCNOTE.md`, `README.md`, `SECURITY.md` |
 | **7. Quality & Assurance** | 27. Readability Review | **PASS** | Self-documenting helpers (`crldp_full_name`, `get_crldp_full_names`, `preserve_cnt`), concise comments explaining invariants |
 | **7. Quality & Assurance** | 28. Unit Test Review | **PASS** | Added `keygen_invalid_order_test()` in `ectest.c` and `test_pem_x509_info_read_bio_append()` + `test_crl_crldp_relative_names()` in `verify_extra_test.c` |
-| **7. Quality & Assurance** | 29. Integration & Regression Test Review | **PASS** | Full `make test` suite and direct `make -C test test_ec test_verify_extra` passed; temporary-directory patch & rollback tests verified bit-identical against `1.0.2zs` and simulated `1.0.2zl` trees |
+| **7. Quality & Assurance** | 29. Integration & Regression Test Review | **PASS** | Full `make test` suite and direct `make -C test test_ec test_verify_extra` passed; all 5 versioned scripts verified end-to-end against real `openssl-1.0.2u.tar.gz` and `openssl-1.0.2zl.tar.gz` archives (`u->zr->zs->zt`, `zl->zs->zt`, rollback, downgrade rejection) |
 | **7. Quality & Assurance** | 30. Test Coverage Review | **PASS** | Exercises 3 stack-append failure/success modes (`mode 0, 1, 2`), EX_DATA free counting, EC group order `1` rejection, relative CRLDP match without `dpname` mutation, and `17 > MAX_DP_NAMES` failure |
 
 ---
@@ -78,17 +78,17 @@ options:  bn(64,64) rc4(ptr,int) des(idx,cisc,16,int) idea(int) blowfish(idx)
 
 ### 2. Static Analysis & Script Verification
 
-- **Bash Syntax, ShellCheck, `shfmt`, and `--dry-run`**:
-  All six scripts passed `bash -n`, `shellcheck -s bash`, `shfmt -d`, and `./<script> --dry-run` (exit `0`):
+- **Bash Syntax, ShellCheck, `shfmt`, and Real-Tarball E2E**:
+  All six scripts passed `bash -n`, `shellcheck -s bash`, `shfmt -d`, `--help`, `--dry-run`, idempotency re-runs, and carry 6 distinct SHA-256 checksums:
   - [`patch.sh`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/patch.sh)
   - [`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/patch-openssl-1.0.2zl-to-1.0.2zt.sh)
   - [`patch-openssl-1.0.2u-to-1.0.2zt.sh`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/patch-openssl-1.0.2u-to-1.0.2zt.sh)
   - [`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/patch-openssl-1.0.2zl-to-1.0.2zs.sh)
   - [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/patch-openssl-1.0.2u-to-1.0.2zs.sh)
   - [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/patch-openssl-1.0.2u-to-1.0.2zr.sh)
-- **Clean-Tree Patching & Rollback**:
-  - Applied `patch-openssl-1.0.2zl-to-1.0.2zt.sh` and `patch-openssl-1.0.2u-to-1.0.2zt.sh` to clean `git archive HEAD` (`1.0.2zs`) copies: Phase 5 verified all security markers (`marker_count=32`), and `diff -u` confirmed all 6 patched C files matched the repository tree byte-for-byte.
-  - Verified `patch-openssl-1.0.2zl-to-1.0.2zt.sh --dry-run` against a simulated `1.0.2zl` anchor tree (pre-`35189` `x509_vfy.c`, `1.0.2zl` `opensslv.h`, `1.0.2zl` `NEWS` & `CHANGES`), and verified `--rollback` restoration bit-identically.
+- **Clean-Tree Patching, Progressive Upgrade Chains & Rollback**:
+  - Applied `patch-openssl-1.0.2zl-to-1.0.2zt.sh` directly onto official extracted `openssl-1.0.2zl.tar.gz` (and chained `1.0.2zl -> 1.0.2zs -> 1.0.2zt`): Phase 5 verified all markers, and `diff -u` confirmed all 8 patched files (`crypto/opensslv.h`, `crypto/pem/pem_info.c`, `crypto/ec/ec_key.c`, `crypto/x509/x509_vfy.c`, `crypto/ec/ectest.c`, `crypto/x509/verify_extra_test.c`, `NEWS`, `CHANGES`) match the repository tree byte-for-byte.
+  - Verified `1.0.2u -> 1.0.2zr -> 1.0.2zs -> 1.0.2zt` on extracted `openssl-1.0.2u.tar.gz`, verified scope isolation (excluding `1.0.2zs`/`1.0.2zt` from `*zr.sh` and `1.0.2zt` from `*zs.sh`), verified downgrade rejection, and verified `--rollback` restoration.
 - **C Compiler & Static Analyzers**:
   - `cppcheck --max-configs=1 --enable=warning,performance,portability --error-exitcode=1 -I. -Icrypto -Iinclude`: Clean (exit `0`) on [`crypto/pem/pem_info.c`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/crypto/pem/pem_info.c), [`crypto/ec/ec_key.c`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/crypto/ec/ec_key.c), [`crypto/ec/ectest.c`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/crypto/ec/ectest.c), and [`crypto/x509/verify_extra_test.c`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/crypto/x509/verify_extra_test.c); [`crypto/x509/x509_vfy.c`](file:///Users/alsyundawy/Downloads/GitHub/openssl-1.0.2/crypto/x509/x509_vfy.c) reports only the pre-existing `uninitvar` note on `ok` at line 1085.
   - `clang -fsyntax-only -I. -Icrypto -Iinclude -Wall -Wextra -std=c89` (and `-DOPENSSL_NO_RSA` on `verify_extra_test.c`): Exit `0`, zero warnings on all newly introduced code.

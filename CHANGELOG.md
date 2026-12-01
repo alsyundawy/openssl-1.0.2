@@ -26,15 +26,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Enforced `MAX_DP_NAMES` (`16`) maximum relative distribution points per certificate during CRL checking, returning `X509_V_ERR_INVALID_EXTENSION` (`X509_R_NAME_TOO_LONG`) on oversized chains.
   - Added regression test `test_crl_crldp_relative_names()` in [`crypto/x509/verify_extra_test.c`](crypto/x509/verify_extra_test.c) verifying both relative CRL matching without `dp->distpoint->dpname` mutation and rejection when exceeding 16 relative distribution points.
 
-### Patch Engine & Script Synchronization
+### Patch Engine & Version-Isolated Script Architecture
 
 - **Enterprise Delta Patch Engine ([`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh))**:
-  - Added 8-phase idempotent patch engine supporting smooth transitions from `1.0.2zl`, `1.0.2zs`, or `1.0.2zt` trees to `1.0.2zt` (`0x100022efL`), including all 18 official delta CVEs (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), and regression tests.
+  - Added 8-phase idempotent patch engine supporting smooth transitions from `1.0.2zl` or `1.0.2zs` trees to `1.0.2zt` (`0x100022efL`), including all 18 official delta CVEs (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), regression tests, `VFS` `--dry-run`, `--rollback DIR`, optional `[SOURCE_DIR]`, and serial Phase 6 builds.
 - **Fixed & Upgraded Community Patch Engine ([`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh))**:
   - Fixed `crypto/asn1/tasn_dec.c` `<limits.h>` and `CVE-2026-34180` comment pattern mismatches, added in-memory `VFS` staging for `--dry-run`, added atomic `ERR`-trap rollback on failure, eliminated duplicate `opensslv.h` status output, and expanded Phase 5 marker/test/version verification across all `1.0.2zt` fixes and tests.
-- **Wrapper & Legacy Script Synchronization**:
+- **Strict Target Isolation Across Legacy Scripts (`1.0.2zr` / `1.0.2zs`) & Unique SHA-256 Digests**:
   - Updated [`patch.sh`](patch.sh) to detect `1.0.2zl`, `1.0.2zs`, and `1.0.2zt` source trees and dispatch to [`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh) / [`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh).
-  - Synchronized [`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh), and [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh) with all current `1.0.2zt` fixes and regression tests for backward compatibility.
+  - Eliminated duplicate file contents/hashes across versioned script filenames so each filename strictly targets only its own named release with downgrade protection (`phase2`) and an independent SHA-256 digest:
+    - [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh): strictly `1.0.2u` -> `1.0.2zr` (`0x100022cfL`, `2026-08-25`; excludes `1.0.2zs` and `1.0.2zt` fixes).
+    - [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh) & [`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh): strictly `1.0.2u`/`1.0.2zl` -> `1.0.2zs` (`0x100022dfL`, `2026-09-29`; backported `VFS` `--dry-run`, `--rollback DIR`, `[SOURCE_DIR]`, and `ERR`-trap rollback fixes; excludes `1.0.2zt` fixes).
 
 ### Documentation & Audit
 

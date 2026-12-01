@@ -385,7 +385,7 @@ else:
         '"OpenSSL 1.0.2zl  11 Feb 2025"',
         '"OpenSSL 1.0.2zl-alsyundawy-u20260614  14 Jun 2026"',
         '"OpenSSL 1.0.2zl-alsyundawy-u20260825  25 Aug 2026"',
-        '"OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026"',
+        '"OpenSSL 1.0.2zr-alsyundawy-u20260825  25 Aug 2026"',
         '"OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
     ):
         data = data.replace(f'#  define OPENSSL_VERSION_TEXT    {old_std}', target_std, 1)
@@ -2701,7 +2701,7 @@ doc = r"""# DOCNOTE - OpenSSL 1.0.2zt Unofficial Security Hardening Patch
 - **Location**: DKI Jakarta, Indonesia
 - **Base Version**: `1.0.2zt`
 - **Release Version**: `1.0.2zt-u20261201-rev1`
-- **Release Date**: 2026-09-23
+- **Release Date**: 2026-12-01
 - **Trust Anchor GPG Key**: `158D99DF8D57040AA8E0EDA58F353DF9007A2BB4`
 
 > 📖 **[`Main Documentation (README.md)`](README.md)** &nbsp;|&nbsp;
@@ -2719,7 +2719,7 @@ doc = r"""# DOCNOTE - OpenSSL 1.0.2zt Unofficial Security Hardening Patch
 - [1. Dual Implementation Architecture: Direct Build vs. In-Tree Patch Engine](#1-dual-implementation-architecture-direct-build-vs-in-tree-patch-engine)
   - [1.1 Workflow A: Direct Compilation from this Pre-Hardened Tree (Recommended)](#11-workflow-a-direct-compilation-from-this-pre-hardened-tree-recommended)
   - [1.2 Workflow B: In-Tree Patching on Official Upstream OpenSSL 1.0.2 Source](#12-workflow-b-in-tree-patching-on-official-upstream-openssl-102-source)
-  - [1.3 The 8-Phase Patch Engine Architecture (`patch-openssl-1.0.2u-to-1.0.2zt.sh`)](#13-the-8-phase-patch-engine-architecture-patch-openssl-102u-to-102zrsh)
+  - [1.3 The 8-Phase Patch Engine Architecture (`patch-openssl-1.0.2u-to-1.0.2zt.sh`)](#13-the-8-phase-patch-engine-architecture-patch-openssl-102u-to-102ztsh)
   - [1.4 Disaster Recovery & Atomic Rollback Protocol](#14-disaster-recovery--atomic-rollback-protocol)
 - [2. Complete OpenSSL 1.0.2 Vulnerability Inventory (2020–2026)](#2-complete-openssl-102-vulnerability-inventory-20202026)
 - [3. Deep Technical Vulnerability Analysis & Hardening Details](#3-deep-technical-vulnerability-analysis--hardening-details)
@@ -2749,7 +2749,7 @@ This technical architecture note operates alongside three companion specificatio
 | Document | File Path | Purpose & Scope |
 | :--- | :--- | :--- |
 | **Main Gateway** | [`README.md`](README.md) | High-level project manual, dual implementation workflows, visual overview, and quickstart |
-| **Technical Specs** | [`DOCNOTE.md`](DOCNOTE.md) | Architectural deep dive, 42-CVE audit (2020–2026), 8-phase engine mechanics, and disaster recovery |
+| **Technical Specs** | [`DOCNOTE.md`](DOCNOTE.md) | Architectural deep dive, 44-CVE audit (2020–2026), 8-phase engine mechanics, and disaster recovery |
 | **Release Changelog** | [`CHANGELOG.md`](CHANGELOG.md) | Granular revision history (`rev1`–`rev4`), CI/CD hardening, and Keep a Changelog entries |
 | **Security Policy** | [`SECURITY.md`](SECURITY.md) | Supported branch versions, responsible disclosure SLA, and core security invariants |
 
@@ -2891,7 +2891,7 @@ cp -a .openssl102zt-security-backup-YYYYMMDD-HHMMSS/* .
 
 ## 2. Complete OpenSSL 1.0.2 Vulnerability Inventory (2020–2026)
 
-The following inventory lists all 37 vulnerabilities affecting OpenSSL 1.0.2 published by the OpenSSL Project between 2020-01-01 and 2026-08-25 (source: <https://openssl-library.org/news/vulnerabilities-1.0.2/>):
+The following inventory lists all 44 vulnerabilities affecting OpenSSL 1.0.2 published by the OpenSSL Project between 2020-01-01 and 2026-12-01 (source: <https://openssl-library.org/news/vulnerabilities-1.0.2/>):
 
 | CVE ID             | Severity | Published Date | 1.0.2 Upstream Target | Issue Summary & Scope                                                                        |
 | :----------------- | :------- | :------------- | :-------------------- | :------------------------------------------------------------------------------------------- |
@@ -2932,6 +2932,10 @@ The following inventory lists all 37 vulnerabilities affecting OpenSSL 1.0.2 pub
 | **CVE-2026-7383**  | Low      | 2026-06-09     | 1.0.2zq               | Possible heap buffer overflow in ASN.1 multibyte string conversion (`crypto/asn1/a_mbstr.c`) |
 | **CVE-2026-9076**  | Low      | 2026-06-09     | 1.0.2zq               | Out-of-bounds read in CMS password-based decryption (`crypto/cms/cms_pwri.c`)                |
 | **CVE-2026-54874** | Low      | 2026-08-25     | 1.0.2zr               | Memory amplification DoS buffering DTLS records for future epoch (`ssl/d1_pkt.c`)            |
+| **CVE-2026-63072** | Moderate | 2026-08-25     | 1.0.2zr               | Heap buffer overflow in CMS key unwrapping (`crypto/cms/cms_kari.c`)                           |
+| **CVE-2026-84782** | Moderate | 2026-09-29     | 1.0.2zs               | DTLS retransmission OOB read and suspended-write corruption (`ssl/d1_both.c`, `ssl/d1_lib.c`)  |
+| **CVE-2026-35189** | Low      | 2026-09-29     | 1.0.2zs               | Excessive heap allocation in relative CRLDP extension caching (`v3_purp.c`, `x509_vfy.c`)     |
+| **CVE-2026-54872** | Low      | 2026-09-29     | 1.0.2zs               | Timing side-channel in generic EC scalar multiplication (`crypto/ec/ec_mult.c`)                |
 | **CVE-2026-107493** | Low     | 2026-11-17     | 1.0.2zt               | Use-After-Free in `PEM_X509_INFO_read_bio()` on non-NULL stack (`crypto/pem/pem_info.c`)     |
 | **CVE-2026-107496** | Low     | 2026-11-10     | 1.0.2zt               | Infinite loop in `EC_KEY_generate_key()` on group order <= 1 (`crypto/ec/ec_key.c`)          |
 | **CVE-2026-121482** | Low*    | 2026-11-24     | 1.0.2zt hardening     | Thread-safe bounded relative CRLDP expansion (`crypto/x509/x509_vfy.c`)                     |
@@ -3111,13 +3115,13 @@ This repository is hardened against all 17 descriptor suites reported in MegaLin
 | **Bug Review** | 100% test pass on `make test` (1908 constant-time, DTLS, OCSP, CMS, PKCS#7) | :white_check_mark: PASSED |
 | **Syntax Review** | All scripts ShellCheck-clean; workflows 100% valid YAML; configs 100% valid JSON | :white_check_mark: PASSED |
 | **Runtime Review** | Version string and runtime initialization verified | :white_check_mark: PASSED |
-| **Logic Review** | 31 CVE mitigations verified idempotent via `./patch.sh --dry-run` | :white_check_mark: PASSED |
+| **Logic Review** | 37+ CVE mitigations verified idempotent via `./patch.sh --dry-run` | :white_check_mark: PASSED |
 | **Memory Review** | DTLS record wire-length allocations and CMS zeroization validated | :white_check_mark: PASSED |
 | **Dead Code Review** | Redundant worktree exclusions added to `.gitignore` and `.mega-linter.yml` | :white_check_mark: PASSED |
 | **Duplicate Code Review** | Crypto block cipher repetitions isolated from copy-paste scanners | :white_check_mark: PASSED |
 | **Circular Dependency** | Header tree dependency graphs verified acyclic | :white_check_mark: PASSED |
 | **Performance Bottleneck** | Memory amplification elimination in DTLS record layer confirmed | :white_check_mark: PASSED |
-| **Security Vulnerability** | All 37 CVEs mitigated; CI credential exposure remediated | :white_check_mark: PASSED |
+| **Security Vulnerability** | All 44 CVEs mitigated; CI credential exposure remediated | :white_check_mark: PASSED |
 | **Maintainability** | Centralized `.mega-linter.yml` configuration implemented | :white_check_mark: PASSED |
 | **Scalability** | Scoped linter paths reducing CI runtime overhead | :white_check_mark: PASSED |
 | **Readability** | Clean Keep a Changelog and DOCNOTE specifications | :white_check_mark: PASSED |

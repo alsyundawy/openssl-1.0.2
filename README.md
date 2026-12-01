@@ -76,7 +76,7 @@
   - [7. CMS RFC 3211 KEK Unwrap Length Validation (CVE-2025-9230)](#7-cms-rfc-3211-kek-unwrap-length-validation-cve-2025-9230)
   - [8. PKCS#7 Verification Use-After-Free (CVE-2026-45447)](#8-pkcs7-verification-use-after-free-cve-2026-45447)
 - [Comprehensive CVE Mitigation Matrix (42 Audited Official CVEs + Hardening)](#comprehensive-cve-mitigation-matrix-42-audited-official-cves--hardening)
-- [14-Dimension Code Review Verification](#14-dimension-code-review-verification)
+- [Code Review & Verification Summary](#code-review--verification-summary)
 - [Executing the Cryptographic Test Suite](#executing-the-cryptographic-test-suite)
 - [Repository Architecture](#repository-architecture)
 - [Manual Verification & Audit Checklist](#manual-verification--audit-checklist)
@@ -112,13 +112,13 @@
 
 This repository provides five specialized, mutually referenced documentation specifications:
 
-| Document                       | Primary Focus                  | Target Audience               | Key Contents                                                |
-| :----------------------------- | :----------------------------- | :---------------------------- | :---------------------------------------------------------- |
-| [`README.md`](README.md)       | Project Gateway & Build Manual | Developers & Sysadmins        | Workflows A, B1 & B2, build guide, CVE matrix, installation |
-| [`DOCNOTE.md`](DOCNOTE.md)     | Deep Technical Architecture    | Security Auditors & SREs      | 42-CVE audit + hardening table, memory bounds analysis, rollback |
-| [`CHANGELOG.md`](CHANGELOG.md) | Semantic Revision History      | Release Engineers & Packagers | Granular diffs (`rev1`), 1.0.2zl rebase, MegaLinter         |
-| [`openssl-1.0.2zt-final-code-review.md`](openssl-1.0.2zt-final-code-review.md) | Production Code Review | Security Auditors & QA Leads  | 30-pillar / 7-tier review, test evidence, C89 validation    |
-| [`SECURITY.md`](SECURITY.md)   | Security Policy & Reporting    | Security Teams & Researchers  | Supported releases, security invariants, disclosure SLA     |
+| Document                                                                       | Primary Focus                  | Target Audience               | Key Contents                                                      |
+| :----------------------------------------------------------------------------- | :----------------------------- | :---------------------------- | :---------------------------------------------------------------- |
+| [`README.md`](README.md)                                                       | Project Gateway & Build Manual | Developers & Sysadmins        | Workflows A, B1 & B2, build guide, CVE matrix, installation       |
+| [`DOCNOTE.md`](DOCNOTE.md)                                                     | Deep Technical Architecture    | Security Auditors & SREs      | 42-CVE audit + hardening table, memory bounds analysis, rollback  |
+| [`CHANGELOG.md`](CHANGELOG.md)                                                 | Semantic Revision History      | Release Engineers & Packagers | Granular diffs (`rev1`), 1.0.2zl rebase, MegaLinter               |
+| [`openssl-1.0.2zt-final-code-review.md`](openssl-1.0.2zt-final-code-review.md) | Production Code Review         | Security Auditors & QA Leads  | 30-pillar / 7-tier review, test evidence, C89 validation          |
+| [`SECURITY.md`](SECURITY.md)                                                   | Security Policy & Reporting    | Security Teams & Researchers  | Supported releases, security invariants, disclosure SLA           |
 
 ---
 
@@ -263,10 +263,10 @@ cp -a .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/* .
 
 ### Automated Patching Engine Details
 
-- **[`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh)**: Dedicated engine for authentic `1.0.2zl` / `1.0.2zs` trees applying the 18 official delta CVE mitigations (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), and regression tests.
-- **[`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh)**: Dedicated engine for `1.0.2u` trees applying all 42 cumulative official CVE mitigations (`2020–2026`), defense-in-depth hardening, and regression tests.
+- **[`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh)**: Dedicated engine for authentic `1.0.2zl` / `1.0.2zs` trees applying the 18 official delta CVE mitigations (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), regression tests, and `--rollback`.
+- **[`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh)**: Dedicated engine for `1.0.2u` (and `1.0.2zr` / `1.0.2zs`) trees applying all 42 cumulative official CVE mitigations (`2020–2026`), defense-in-depth hardening, and regression tests.
 - **[`patch.sh`](patch.sh)**: ShellCheck-clean wrapper providing unified CLI syntax (`--dry-run`, `--build`, `--test`, `--rollback`) that auto-detects `1.0.2zl`/`1.0.2zs`/`1.0.2zt` vs. `1.0.2u` source trees.
-- Synchronized compatibility scripts ([`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh)) are also updated to include all current `1.0.2zt` patches and fixes.
+- Historical target scripts ([`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh)) are strictly isolated to their named targets (`1.0.2zs` and `1.0.2zr` respectively) with distinct SHA-256 digests and downgrade protection.
 
 ---
 
@@ -564,6 +564,9 @@ openssl-1.0.2/
 ├── patch.sh                               # Unified standalone idempotent patching wrapper
 ├── patch-openssl-1.0.2zl-to-1.0.2zt.sh    # Dedicated 1.0.2zl -> 1.0.2zt enterprise patch engine
 ├── patch-openssl-1.0.2u-to-1.0.2zt.sh     # Dedicated 1.0.2u -> 1.0.2zt community patch engine
+├── patch-openssl-1.0.2zl-to-1.0.2zs.sh    # Dedicated 1.0.2zl -> 1.0.2zs legacy patch engine
+├── patch-openssl-1.0.2u-to-1.0.2zs.sh     # Dedicated 1.0.2u -> 1.0.2zs legacy patch engine
+├── patch-openssl-1.0.2u-to-1.0.2zr.sh     # Dedicated 1.0.2u -> 1.0.2zr legacy patch engine
 └── Configure / config                     # Build configuration engines
 ```
 

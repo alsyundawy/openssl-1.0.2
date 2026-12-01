@@ -28,10 +28,12 @@ set -Eeuo pipefail
 
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_VERSION="1.0.2zt-u20261201-rev1"
+ROOT="${PWD}"
 DO_BUILD=0
 DO_TEST=0
 DRY_RUN=0
 ROLLBACK_DIR=""
+AUTO_ROLLBACK_DIR=""
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR=".openssl102zt-from-zl-backup-${STAMP}"
 DOCNOTE_FILE="DOCNOTE.md"
@@ -84,19 +86,43 @@ on_error() {
 	local exit_code=$?
 	local line_no=$1
 	warn "Terjadi kegagalan pada baris ${line_no} (exit code: ${exit_code})."
-	if [[ -n "${ROLLBACK_DIR}" && -d "${ROLLBACK_DIR}" ]]; then
-		warn "Memulai automatic rollback dari snapshot: ${ROLLBACK_DIR}"
+	if [[ -n "${AUTO_ROLLBACK_DIR}" && -d "${AUTO_ROLLBACK_DIR}" ]]; then
+		warn "Memulai automatic rollback dari snapshot: ${AUTO_ROLLBACK_DIR}"
 		for f in "${PATCH_FILES[@]}"; do
-			if [[ -f "${ROLLBACK_DIR}/${f}" ]]; then
-				cp -a "${ROLLBACK_DIR}/${f}" "${f}"
+			if [[ -f "${AUTO_ROLLBACK_DIR}/${f}" ]]; then
+				mkdir -p "$(dirname "${f}")"
+				cp -a "${AUTO_ROLLBACK_DIR}/${f}" "${f}"
 			fi
 		done
-		if [[ -f "${ROLLBACK_DIR}/${DOCNOTE_FILE}" ]]; then
-			cp -a "${ROLLBACK_DIR}/${DOCNOTE_FILE}" "${DOCNOTE_FILE}"
+		if [[ -f "${AUTO_ROLLBACK_DIR}/${DOCNOTE_FILE}" ]]; then
+			cp -a "${AUTO_ROLLBACK_DIR}/${DOCNOTE_FILE}" "${DOCNOTE_FILE}"
 		fi
 		warn "Rollback darurat selesai. Keadaan file dikembalikan."
 	fi
 	exit "${exit_code}"
+}
+
+perform_rollback() {
+	local bdir="$1"
+	log "Memulai pemulihan (rollback) dari backup: ${bdir}"
+	[[ -d "${bdir}" ]] || die "Direktori backup tidak ditemukan: ${bdir}"
+
+	local restored=0
+	for f in "${PATCH_FILES[@]}"; do
+		if [[ -f "${bdir}/${f}" ]]; then
+			mkdir -p "$(dirname "${f}")"
+			cp -a "${bdir}/${f}" "${f}"
+			ok "Dipulihkan: ${f}"
+			restored=$((restored + 1))
+		fi
+	done
+	if [[ -f "${bdir}/${DOCNOTE_FILE}" ]]; then
+		cp -a "${bdir}/${DOCNOTE_FILE}" "${DOCNOTE_FILE}"
+		ok "Dipulihkan: ${DOCNOTE_FILE}"
+		restored=$((restored + 1))
+	fi
+	ok "Pemulihan selesai. Total file dipulihkan: ${restored}"
+	exit 0
 }
 
 trap 'on_error ${LINENO}' ERR
@@ -106,34 +132,41 @@ trap 'on_error ${LINENO}' ERR
 # ------------------------------------------------------------------------------
 usage() {
 	cat <<EOF
-Usage: ${SCRIPT_NAME} [OPTIONS]
+Usage: patch-openssl-1.0.2zl-to-1.0.2zt.sh [OPTIONS] [SOURCE_DIR]
 
 Opsi yang tersedia:
-  --build       Jalankan kompilasi otomatis setelah patching
-  --test        Jalankan cryptographic test suite setelah build/patch
-  --dry-run     Simulasi pemeriksaan file & pola patch tanpa menulis ke disk
-  -h, --help    Tampilkan bantuan ini
-  -v, --version Tampilkan versi script
+  -b, --build          Jalankan kompilasi otomatis setelah patching
+  -t, --test           Jalankan cryptographic test suite setelah build/patch
+  -d, --dry-run        Simulasi pemeriksaan file & pola patch tanpa menulis ke disk
+  -r, --rollback DIR   Pulihkan file yang dimodifikasi dari direktori backup
+  -h, --help           Tampilkan bantuan ini
+  -v, --version        Tampilkan versi script
 
 Contoh penggunaan:
-  ./${SCRIPT_NAME} --dry-run
-  ./${SCRIPT_NAME} --build --test
+  ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --dry-run
+  ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --build --test
+  ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --rollback .openssl102zt-from-zl-backup-20261201-010000
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-	--build)
+	-b | --build)
 		DO_BUILD=1
 		shift
 		;;
-	--test)
+	-t | --test)
 		DO_TEST=1
 		shift
 		;;
-	--dry-run)
+	-d | --dry-run)
 		DRY_RUN=1
 		shift
+		;;
+	-r | --rollback)
+		[[ $# -ge 2 ]] || die "Opsi --rollback membutuhkan path direktori backup."
+		ROLLBACK_DIR="$2"
+		shift 2
 		;;
 	-h | --help)
 		usage
@@ -143,11 +176,21 @@ while [[ $# -gt 0 ]]; do
 		echo "${SCRIPT_NAME} version ${SCRIPT_VERSION}"
 		exit 0
 		;;
-	*)
+	-*)
 		die "Opsi tidak dikenal: $1 (Gunakan --help untuk panduan)"
+		;;
+	*)
+		ROOT="$1"
+		shift
 		;;
 	esac
 done
+
+cd "${ROOT}" || die "Tidak dapat mengakses root directory: ${ROOT}"
+
+if [[ -n "${ROLLBACK_DIR}" ]]; then
+	perform_rollback "${ROLLBACK_DIR}"
+fi
 
 # ------------------------------------------------------------------------------
 # PHASE 1: PREFLIGHT ENVIRONMENT & TOOLING VERIFICATION
@@ -220,7 +263,7 @@ phase3_backup() {
 
 	log "Membuat direktori snapshot backup: ${BACKUP_DIR}"
 	mkdir -p "${BACKUP_DIR}"
-	ROLLBACK_DIR="${BACKUP_DIR}"
+	AUTO_ROLLBACK_DIR="${BACKUP_DIR}"
 
 	for f in "${PATCH_FILES[@]}"; do
 		if [[ -f ${f} ]]; then
@@ -329,7 +372,9 @@ replace_once(
     "crypto/asn1/tasn_dec.c",
     '#include <string.h>\n#include <openssl/asn1.h>\n',
     '#include <string.h>\n#include <limits.h>\n#include <openssl/asn1.h>\n',
-    "ASN.1 tasn_dec include limits.h"
+    "ASN.1 tasn_dec include limits.h",
+    alt_old='#include <stddef.h>\n#include <string.h>\n',
+    alt_new='#include <limits.h>'
 )
 
 replace_once(
