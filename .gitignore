@@ -4,6 +4,8 @@
 .openssl102zr-security-backup-*/
 .openssl102zs-*-backup-*/
 .openssl102zs-from-zl-backup-*/
+.openssl102zt-*-backup-*/
+.openssl102zt-from-zl-backup-*/
 .kilo/
 megalinter-reports/
 updated_sources/

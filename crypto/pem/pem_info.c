@@ -97,7 +97,7 @@ STACK_OF(X509_INFO) *PEM_X509_INFO_read_bio(BIO *bp, STACK_OF(X509_INFO) *sk,
     unsigned char *data = NULL;
     const unsigned char *p;
     long len, error = 0;
-    int ok = 0;
+    int ok = 0, preserve_cnt = 0;
     STACK_OF(X509_INFO) *ret = NULL;
     unsigned int i, raw, ptype;
     d2i_of_void *d2i = 0;
@@ -107,8 +107,17 @@ STACK_OF(X509_INFO) *PEM_X509_INFO_read_bio(BIO *bp, STACK_OF(X509_INFO) *sk,
             PEMerr(PEM_F_PEM_X509_INFO_READ_BIO, ERR_R_MALLOC_FAILURE);
             goto err;
         }
-    } else
+    } else {
         ret = sk;
+        /*
+         * ALSYUNDAWY-CVE-2026-107493:
+         * Record pre-existing caller-owned stack length so error cleanup
+         * only frees and pops entries appended during this call.
+         */
+        preserve_cnt = sk_X509_INFO_num(sk);
+        if (preserve_cnt < 0)
+            preserve_cnt = 0;
+    }
 
     if ((xi = X509_INFO_new()) == NULL)
         goto err;
@@ -285,10 +294,13 @@ STACK_OF(X509_INFO) *PEM_X509_INFO_read_bio(BIO *bp, STACK_OF(X509_INFO) *sk,
     if (xi != NULL)
         X509_INFO_free(xi);
     if (!ok) {
-        for (i = 0; ((int)i) < sk_X509_INFO_num(ret); i++) {
-            xi = sk_X509_INFO_value(ret, i);
-            X509_INFO_free(xi);
-        }
+        /*
+         * ALSYUNDAWY-CVE-2026-107493:
+         * Pop and free only entries appended during this invocation, leaving
+         * any caller-supplied stack entries untouched.
+         */
+        while (ret != NULL && sk_X509_INFO_num(ret) > preserve_cnt)
+            X509_INFO_free(sk_X509_INFO_pop(ret));
         if (ret != sk)
             sk_X509_INFO_free(ret);
         ret = NULL;

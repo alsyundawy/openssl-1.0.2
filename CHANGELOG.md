@@ -1,12 +1,44 @@
 # Changelog
 
-All notable changes to the **OpenSSL 1.0.2zs Unofficial Hardening Distribution** are documented in this file.
+All notable changes to the **OpenSSL 1.0.2zt Unofficial Hardening Distribution** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to semantic hardening version tags layered atop the OpenSSL branch naming conventions.
 
 > 📖 **[`Main Documentation (README.md)`](README.md)** &nbsp;|&nbsp;
 > 🏛️ **[`Technical Specifications (DOCNOTE.md)`](DOCNOTE.md)** &nbsp;|&nbsp;
 > 🛡️ **[`Security Policy (SECURITY.md)`](SECURITY.md)**
+
+---
+
+## [1.0.2zt-u20261201-rev1] - 2026-12-01
+
+### Security & Vulnerability Remediation
+
+- **Remediation for CVE-2026-107493 (PEM Stack Append Use-After-Free - Low)**:
+  - Fixed heap use-after-free in [`crypto/pem/pem_info.c`](crypto/pem/pem_info.c) (`PEM_X509_INFO_read_bio()` / `PEM_X509_INFO_read()`) when appending to a caller-supplied non-`NULL` stack fails partway through parsing.
+  - Recorded initial stack depth (`preserve_cnt`) on entry and updated error cleanup (`if (!ok)`) to pop and free only entries appended during the failing invocation (`sk_X509_INFO_num(ret) > preserve_cnt`), leaving caller-owned entries intact.
+  - Added regression test `test_pem_x509_info_read_bio_append()` in [`crypto/x509/verify_extra_test.c`](crypto/x509/verify_extra_test.c) verifying `X509_INFO` preservation across failure modes and reference counts via `CRYPTO_EX_DATA` free callbacks.
+- **Remediation for CVE-2026-107496 (EC Key Generation Infinite Loop on Order <= 1 - Low)**:
+  - Fixed infinite loop DoS in [`crypto/ec/ec_key.c`](crypto/ec/ec_key.c) (`EC_KEY_generate_key()`) when an EC group has order `<= 1` (`BN_cmp(order, BN_value_one()) <= 0`), raising `EC_R_INVALID_GROUP_ORDER` cleanly instead of looping indefinitely in `BN_rand_range()`.
+  - Added regression test `keygen_invalid_order_test()` in [`crypto/ec/ectest.c`](crypto/ec/ectest.c) verifying rejection of order-1 generators.
+- **Defense-in-Depth Hardening for CVE-2026-121482 on Backported Relative CRLDP Logic (`CVE-2026-35189`)**:
+  - Replaced shared in-place mutation of `dp->distpoint->dpname` inside [`crypto/x509/x509_vfy.c`](crypto/x509/x509_vfy.c) (`crl_crldp_check()`) with thread-safe per-verification relative full-name caching (`crldp_full_name()`, `get_crldp_full_names()`, and `crldp_names` in `check_cert()`), eliminating multi-threaded data races on shared `X509 *` structures and quadratic $O(D \cdot C)$ recomputation across candidate CRLs.
+  - Enforced `MAX_DP_NAMES` (`16`) maximum relative distribution points per certificate during CRL checking, returning `X509_V_ERR_INVALID_EXTENSION` (`X509_R_NAME_TOO_LONG`) on oversized chains.
+  - Added regression test `test_crl_crldp_relative_names()` in [`crypto/x509/verify_extra_test.c`](crypto/x509/verify_extra_test.c) verifying both relative CRL matching without `dp->distpoint->dpname` mutation and rejection when exceeding 16 relative distribution points.
+
+### Patch Engine & Script Synchronization
+
+- **Enterprise Delta Patch Engine ([`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh))**:
+  - Added 8-phase idempotent patch engine supporting smooth transitions from `1.0.2zl`, `1.0.2zs`, or `1.0.2zt` trees to `1.0.2zt` (`0x100022efL`), including all 18 official delta CVEs (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), and regression tests.
+- **Fixed & Upgraded Community Patch Engine ([`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh))**:
+  - Fixed `crypto/asn1/tasn_dec.c` `<limits.h>` and `CVE-2026-34180` comment pattern mismatches, added in-memory `VFS` staging for `--dry-run`, added atomic `ERR`-trap rollback on failure, eliminated duplicate `opensslv.h` status output, and expanded Phase 5 marker/test/version verification across all `1.0.2zt` fixes and tests.
+- **Wrapper & Legacy Script Synchronization**:
+  - Updated [`patch.sh`](patch.sh) to detect `1.0.2zl`, `1.0.2zs`, and `1.0.2zt` source trees and dispatch to [`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh) / [`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh).
+  - Synchronized [`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh), and [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh) with all current `1.0.2zt` fixes and regression tests for backward compatibility.
+
+### Documentation & Audit
+
+- Updated [`NEWS`](NEWS), [`CHANGES`](CHANGES), [`DOCNOTE.md`](DOCNOTE.md), [`README.md`](README.md), [`SECURITY.md`](SECURITY.md), and added [`openssl-1.0.2zt-final-code-review.md`](openssl-1.0.2zt-final-code-review.md).
 
 ---
 
@@ -214,6 +246,7 @@ The following commercial Extended Support releases from the OpenSSL Project form
 
 | Upstream Release | Official Date | Official CVEs Addressed |
 | :--- | :--- | :--- |
+| **OpenSSL 1.0.2zt** | 2026-12-01 | CVE-2026-107496 (`EC_KEY_generate_key` order <= 1 loop), CVE-2026-107493 (`PEM_X509_INFO_read_bio` stack UAF); plus CVE-2026-121482 thread-safe CRLDP hardening |
 | **OpenSSL 1.0.2zs** | 2026-09-29 | CVE-2026-84782 (DTLS retransmission OOB read), CVE-2026-35189 (Relative CRLDP memory allocation), CVE-2026-54872 (Generic EC timing side-channel) |
 | **OpenSSL 1.0.2zr** | 2026-08-25 | CVE-2026-54874 (DTLS record buffer memory amplification) |
 | **OpenSSL 1.0.2zq** | 2026-06-09 | CVE-2026-45447 (PKCS7 UAF), CVE-2026-34180 (ASN.1 heap over-read), CVE-2026-7383 (ASN.1 multibyte overflow), CVE-2026-9076 (CMS PWRI OOB read), CVE-2026-42766 (CMS PWRI NULL deref) |
@@ -244,7 +277,7 @@ To independently verify the application of all security mitigations in your loca
 
 ```bash
 # Check all vulnerability markers
-grep -En "ALSYUNDAWY-CVE-" crypto/asn1/* crypto/bio/* crypto/cms/* crypto/pkcs7/* crypto/pkcs12/* crypto/x509/* crypto/rsa/* crypto/ec/* ssl/*
+grep -En "ALSYUNDAWY-CVE-" crypto/asn1/* crypto/bio/* crypto/cms/* crypto/pem/* crypto/pkcs7/* crypto/pkcs12/* crypto/x509/* crypto/rsa/* crypto/ec/* ssl/*
 
 # Check DTLS wire length record buffering
 grep -n "dtls1_buffer_record" ssl/d1_pkt.c

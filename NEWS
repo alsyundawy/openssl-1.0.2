@@ -5,6 +5,15 @@
   This file gives a brief overview of the major changes between each OpenSSL
   release. For more details please read the CHANGES file.
 
+  Major changes between OpenSSL 1.0.2zs and OpenSSL 1.0.2zt [1 Dec 2026]
+
+      o Fixed use-after-free when appending to a non-NULL stack in
+        PEM_X509_INFO_read_bio() / PEM_X509_INFO_read() (CVE-2026-107493)
+      o Fixed infinite loop in EC_KEY_generate_key() on EC groups with
+        order <= 1 (CVE-2026-107496)
+      o Eliminated thread-safety data race and bounded relative CRL
+        distribution point expansion during verification (CVE-2026-121482)
+
   Major changes between OpenSSL 1.0.2zr and OpenSSL 1.0.2zs [29 Sep 2026]
 
       o Fixed DTLS handshake message retransmission out-of-bounds read and

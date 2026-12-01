@@ -1910,6 +1910,53 @@ static void nistp_tests()
 }
 # endif
 
+/*
+ * ALSYUNDAWY-CVE-2026-107496:
+ * Ensure EC_KEY_generate_key() rejects an EC group whose order is <= 1
+ * instead of entering an infinite loop.
+ */
+static void keygen_invalid_order_test(void)
+{
+    EC_GROUP *group = NULL;
+    EC_POINT *generator = NULL;
+    EC_KEY *key = NULL;
+    BIGNUM *order = NULL;
+    const EC_POINT *orig_gen;
+
+    fprintf(stdout, "testing EC_KEY_generate_key with order 1 ...");
+    fflush(stdout);
+
+    group = EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1);
+    if (group == NULL)
+        ABORT;
+    orig_gen = EC_GROUP_get0_generator(group);
+    if (orig_gen == NULL)
+        ABORT;
+    generator = EC_POINT_dup(orig_gen, group);
+    if (generator == NULL)
+        ABORT;
+    order = BN_new();
+    if (order == NULL || !BN_one(order))
+        ABORT;
+    if (!EC_GROUP_set_generator(group, generator, order, BN_value_one()))
+        ABORT;
+    key = EC_KEY_new();
+    if (key == NULL || !EC_KEY_set_group(key, group))
+        ABORT;
+
+    if (EC_KEY_generate_key(key) != 0)
+        ABORT;
+    if (ERR_GET_REASON(ERR_peek_last_error()) != EC_R_INVALID_GROUP_ORDER)
+        ABORT;
+    ERR_clear_error();
+
+    BN_free(order);
+    EC_KEY_free(key);
+    EC_POINT_free(generator);
+    EC_GROUP_free(group);
+    fprintf(stdout, " ok\n");
+}
+
 static const char rnd_seed[] =
     "string to make the random number generator think it has entropy";
 
@@ -1940,6 +1987,7 @@ int main(int argc, char *argv[])
 # endif
     /* test the internal curves */
     internal_curve_test();
+    keygen_invalid_order_test();
 
 # ifndef OPENSSL_NO_ENGINE
     ENGINE_cleanup();

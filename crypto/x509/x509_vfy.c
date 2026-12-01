@@ -110,6 +110,13 @@
 
 #define CRL_SCORE_TIME_DELTA    0x002
 
+/*
+ * ALSYUNDAWY-CVE-2026-121482:
+ * Maximum number of relative CRL distribution points permitted per certificate
+ * during CRL verification, bounding both CPU time and heap allocations.
+ */
+#define MAX_DP_NAMES            16
+
 static int null_callback(int ok, X509_STORE_CTX *e);
 static int check_issued(X509_STORE_CTX *ctx, X509 *x, X509 *issuer);
 static X509 *find_issuer(X509_STORE_CTX *ctx, STACK_OF(X509) *sk, X509 *x);
@@ -123,22 +130,28 @@ static int check_policy(X509_STORE_CTX *ctx);
 static int check_curve(X509 *cert);
 
 static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
-                         unsigned int *preasons, X509_CRL *crl, X509 *x);
+                         unsigned int *preasons, X509_CRL *crl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err);
 static int get_crl_delta(X509_STORE_CTX *ctx,
-                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x);
+                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err);
 static void get_delta_sk(X509_STORE_CTX *ctx, X509_CRL **dcrl,
                          int *pcrl_score, X509_CRL *base,
                          STACK_OF(X509_CRL) *crls);
 static void crl_akid_check(X509_STORE_CTX *ctx, X509_CRL *crl, X509 **pissuer,
                            int *pcrl_score);
 static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
-                           unsigned int *preasons);
+                           unsigned int *preasons,
+                           STACK_OF(X509_NAME) **crldp_names,
+                           int *vfy_cb_err);
 static int check_crl_path(X509_STORE_CTX *ctx, X509 *x);
 static int check_crl_chain(X509_STORE_CTX *ctx,
                            STACK_OF(X509) *cert_path,
                            STACK_OF(X509) *crl_path);
 
 static int internal_verify(X509_STORE_CTX *ctx);
+static X509_NAME *crldp_full_name(X509 *x, const DIST_POINT *dp);
+static STACK_OF(X509_NAME) *get_crldp_full_names(X509 *cert, int *vfy_cb_err);
 const char X509_version[] = "X.509" OPENSSL_VERSION_PTEXT;
 
 static int null_callback(int ok, X509_STORE_CTX *e)
@@ -1000,6 +1013,8 @@ static int check_cert(X509_STORE_CTX *ctx)
     X509 *x;
     int ok, cnum;
     unsigned int last_reasons;
+    STACK_OF(X509_NAME) *crldp_names = NULL;
+    int vfy_cb_err = X509_V_OK;
     cnum = ctx->error_depth;
     x = sk_X509_value(ctx->chain, cnum);
     ctx->current_cert = x;
@@ -1014,12 +1029,14 @@ static int check_cert(X509_STORE_CTX *ctx)
         if (ctx->get_crl)
             ok = ctx->get_crl(ctx, &crl, x);
         else
-            ok = get_crl_delta(ctx, &crl, &dcrl, x);
+            ok = get_crl_delta(ctx, &crl, &dcrl, x, &crldp_names, &vfy_cb_err);
         /*
          * If error looking up CRL, nothing we can do except notify callback
          */
         if (!ok) {
-            ctx->error = X509_V_ERR_UNABLE_TO_GET_CRL;
+            if (vfy_cb_err == X509_V_OK)
+                vfy_cb_err = X509_V_ERR_UNABLE_TO_GET_CRL;
+            ctx->error = vfy_cb_err;
             ok = ctx->verify_cb(0, ctx);
             goto err;
         }
@@ -1062,6 +1079,7 @@ static int check_cert(X509_STORE_CTX *ctx)
  err:
     X509_CRL_free(crl);
     X509_CRL_free(dcrl);
+    sk_X509_NAME_pop_free(crldp_names, X509_NAME_free);
 
     ctx->current_crl = NULL;
     return ok;
@@ -1126,7 +1144,8 @@ static int check_crl_time(X509_STORE_CTX *ctx, X509_CRL *crl, int notify)
 
 static int get_crl_sk(X509_STORE_CTX *ctx, X509_CRL **pcrl, X509_CRL **pdcrl,
                       X509 **pissuer, int *pscore, unsigned int *preasons,
-                      STACK_OF(X509_CRL) *crls)
+                      STACK_OF(X509_CRL) *crls,
+                      STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err)
 {
     int i, crl_score, best_score = *pscore;
     unsigned int reasons, best_reasons = 0;
@@ -1137,7 +1156,10 @@ static int get_crl_sk(X509_STORE_CTX *ctx, X509_CRL **pcrl, X509_CRL **pdcrl,
     for (i = 0; i < sk_X509_CRL_num(crls); i++) {
         crl = sk_X509_CRL_value(crls, i);
         reasons = *preasons;
-        crl_score = get_crl_score(ctx, &crl_issuer, &reasons, crl, x);
+        crl_score = get_crl_score(ctx, &crl_issuer, &reasons, crl, x,
+                                  crldp_names, vfy_cb_err);
+        if (*vfy_cb_err != X509_V_OK)
+            return 0;
         if (crl_score < best_score || crl_score == 0)
             continue;
         /* If current CRL is equivalent use it if it is newer */
@@ -1289,7 +1311,8 @@ static void get_delta_sk(X509_STORE_CTX *ctx, X509_CRL **dcrl, int *pscore,
  */
 
 static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
-                         unsigned int *preasons, X509_CRL *crl, X509 *x)
+                         unsigned int *preasons, X509_CRL *crl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err)
 {
 
     int crl_score = 0;
@@ -1336,7 +1359,8 @@ static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
 
     /* Check cert for matching CRL distribution points */
 
-    if (crl_crldp_check(x, crl, crl_score, &crl_reasons)) {
+    if (crl_crldp_check(x, crl, crl_score, &crl_reasons,
+                        crldp_names, vfy_cb_err)) {
         /* If no new reasons reject */
         if (!(crl_reasons & ~tmp_reasons))
             return 0;
@@ -1462,6 +1486,106 @@ static int check_crl_chain(X509_STORE_CTX *ctx,
     return 0;
 }
 
+/*
+ * ALSYUNDAWY-CVE-2026-35189 / ALSYUNDAWY-CVE-2026-121482:
+ * Build the full X509_NAME for a nameRelativeToCRLIssuer distribution point
+ * without mutating dp->distpoint->dpname on the shared X509 certificate.
+ * Caller owns the returned X509_NAME.
+ */
+static X509_NAME *crldp_full_name(X509 *x, const DIST_POINT *dp)
+{
+    X509_NAME *iname = NULL;
+    X509_NAME *dpname = NULL;
+    STACK_OF(X509_NAME_ENTRY) *frag;
+    X509_NAME_ENTRY *ne;
+    int i;
+
+    if (dp == NULL || dp->distpoint == NULL || dp->distpoint->type != 1)
+        return NULL;
+
+    for (i = 0; i < sk_GENERAL_NAME_num(dp->CRLissuer); i++) {
+        GENERAL_NAME *gen = sk_GENERAL_NAME_value(dp->CRLissuer, i);
+        if (gen->type == GEN_DIRNAME) {
+            iname = gen->d.directoryName;
+            break;
+        }
+    }
+    if (iname == NULL)
+        iname = X509_get_issuer_name(x);
+    if (iname == NULL)
+        return NULL;
+
+    frag = dp->distpoint->name.relativename;
+    if (sk_X509_NAME_ENTRY_num(frag) > 1024)
+        return NULL;
+
+    dpname = X509_NAME_dup(iname);
+    if (dpname == NULL)
+        return NULL;
+
+    for (i = 0; i < sk_X509_NAME_ENTRY_num(frag); i++) {
+        ne = sk_X509_NAME_ENTRY_value(frag, i);
+        if (!X509_NAME_add_entry(dpname, ne, -1, i ? 0 : 1)) {
+            X509_NAME_free(dpname);
+            return NULL;
+        }
+    }
+    if (i2d_X509_NAME(dpname, NULL) < 0) {
+        X509_NAME_free(dpname);
+        return NULL;
+    }
+    return dpname;
+}
+
+/*
+ * ALSYUNDAWY-CVE-2026-121482:
+ * Pre-build relative CRLDP full names once per certificate check so
+ * crl_crldp_check() avoids quadratic O(D * C) rebuilding across CRLs
+ * and enforces MAX_DP_NAMES bounds.
+ */
+static STACK_OF(X509_NAME) *get_crldp_full_names(X509 *cert, int *vfy_cb_err)
+{
+    int i;
+    int full_names = 0;
+    STACK_OF(X509_NAME) *crldp_names;
+
+    crldp_names = sk_X509_NAME_new_null();
+    if (crldp_names == NULL) {
+        *vfy_cb_err = X509_V_ERR_OUT_OF_MEM;
+        return NULL;
+    }
+
+    for (i = 0; i < sk_DIST_POINT_num(cert->crldp); i++) {
+        DIST_POINT *dp = sk_DIST_POINT_value(cert->crldp, i);
+        X509_NAME *dp_name = NULL;
+
+        if (dp->distpoint != NULL && dp->distpoint->type == 1) {
+            if (full_names >= MAX_DP_NAMES) {
+                X509err(X509_F_X509_VERIFY_CERT, X509_R_NAME_TOO_LONG);
+                *vfy_cb_err = X509_V_ERR_INVALID_EXTENSION;
+                goto err;
+            }
+            full_names++;
+            dp_name = crldp_full_name(cert, dp);
+            if (dp_name == NULL) {
+                *vfy_cb_err = X509_V_ERR_UNSPECIFIED;
+                goto err;
+            }
+        }
+
+        if (!sk_X509_NAME_push(crldp_names, dp_name)) {
+            X509_NAME_free(dp_name);
+            *vfy_cb_err = X509_V_ERR_OUT_OF_MEM;
+            goto err;
+        }
+    }
+    return crldp_names;
+
+ err:
+    sk_X509_NAME_pop_free(crldp_names, X509_NAME_free);
+    return NULL;
+}
+
 /*-
  * Check for match between two dist point names: three separate cases.
  * 1. Both are relative names and compare X509_NAME types.
@@ -1470,28 +1594,29 @@ static int check_crl_chain(X509_STORE_CTX *ctx,
  * 4. One is NULL: automatic match.
  */
 
-static int idp_check_dp(DIST_POINT_NAME *a, DIST_POINT_NAME *b)
+static int idp_check_dp(DIST_POINT_NAME *a, const X509_NAME *aname,
+                        DIST_POINT_NAME *b)
 {
-    X509_NAME *nm = NULL;
+    const X509_NAME *nm = NULL;
     GENERAL_NAMES *gens = NULL;
     GENERAL_NAME *gena, *genb;
     int i, j;
     if (!a || !b)
         return 1;
     if (a->type == 1) {
-        if (!a->dpname)
+        if (!aname)
             return 0;
         /* Case 1: two X509_NAME */
         if (b->type == 1) {
             if (!b->dpname)
                 return 0;
-            if (!X509_NAME_cmp(a->dpname, b->dpname))
+            if (!X509_NAME_cmp(aname, b->dpname))
                 return 1;
             else
                 return 0;
         }
         /* Case 2: set name and GENERAL_NAMES appropriately */
-        nm = a->dpname;
+        nm = aname;
         gens = b->name.fullname;
     } else if (b->type == 1) {
         if (!b->dpname)
@@ -1548,7 +1673,9 @@ static int crldp_check_crlissuer(DIST_POINT *dp, X509_CRL *crl, int crl_score)
 /* Check CRLDP and IDP */
 
 static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
-                           unsigned int *preasons)
+                           unsigned int *preasons,
+                           STACK_OF(X509_NAME) **crldp_names,
+                           int *vfy_cb_err)
 {
     int i;
     if (crl->idp_flags & IDP_ONLYATTR)
@@ -1563,31 +1690,32 @@ static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
     *preasons = crl->idp_reasons;
     for (i = 0; i < sk_DIST_POINT_num(x->crldp); i++) {
         DIST_POINT *dp = sk_DIST_POINT_value(x->crldp, i);
-        if (crldp_check_crlissuer(dp, crl, crl_score)) {
-            /*
-             * ALSYUNDAWY-CVE-2026-35189:
-             * On-demand computation of dpname for nameRelativeToCRLIssuer (type 1)
-             * only when actually matching against a candidate CRL.
-             */
-            if (dp->distpoint && dp->distpoint->type == 1 && dp->distpoint->dpname == NULL) {
-                X509_NAME *iname = NULL;
-                int j;
-                for (j = 0; j < sk_GENERAL_NAME_num(dp->CRLissuer); j++) {
-                    GENERAL_NAME *gen = sk_GENERAL_NAME_value(dp->CRLissuer, j);
-                    if (gen->type == GEN_DIRNAME) {
-                        iname = gen->d.directoryName;
-                        break;
-                    }
-                }
-                if (!iname)
-                    iname = X509_get_issuer_name(x);
-                DIST_POINT_set_dpname(dp->distpoint, iname);
-            }
+        X509_NAME *dpname = NULL;
+        int match;
 
-            if (!crl->idp || idp_check_dp(dp->distpoint, crl->idp->distpoint)) {
-                *preasons &= dp->dp_reasons;
-                return 1;
+        if (!crldp_check_crlissuer(dp, crl, crl_score))
+            continue;
+        if (crl->idp == NULL) {
+            match = 1;
+        } else {
+            /*
+             * ALSYUNDAWY-CVE-2026-35189 / ALSYUNDAWY-CVE-2026-121482:
+             * Lazily build and reuse per-verification relative CRLDP full
+             * names without mutating shared X509 certificate structures.
+             */
+            if (dp->distpoint != NULL && dp->distpoint->type == 1) {
+                if (*crldp_names == NULL) {
+                    *crldp_names = get_crldp_full_names(x, vfy_cb_err);
+                    if (*crldp_names == NULL)
+                        return 0;
+                }
+                dpname = sk_X509_NAME_value(*crldp_names, i);
             }
+            match = idp_check_dp(dp->distpoint, dpname, crl->idp->distpoint);
+        }
+        if (match) {
+            *preasons &= dp->dp_reasons;
+            return 1;
         }
     }
     if ((!crl->idp || !crl->idp->distpoint)
@@ -1602,20 +1730,23 @@ static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
  */
 
 static int get_crl_delta(X509_STORE_CTX *ctx,
-                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x)
+                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names,
+                         int *vfy_cb_err)
 {
     int ok;
     X509 *issuer = NULL;
     int crl_score = 0;
     unsigned int reasons;
     X509_CRL *crl = NULL, *dcrl = NULL;
-    STACK_OF(X509_CRL) *skcrl;
+    STACK_OF(X509_CRL) *skcrl = NULL;
     X509_NAME *nm = X509_get_issuer_name(x);
     reasons = ctx->current_reasons;
     ok = get_crl_sk(ctx, &crl, &dcrl,
-                    &issuer, &crl_score, &reasons, ctx->crls);
+                    &issuer, &crl_score, &reasons, ctx->crls,
+                    crldp_names, vfy_cb_err);
 
-    if (ok)
+    if (ok || *vfy_cb_err != X509_V_OK)
         goto done;
 
     /* Lookup CRLs from store */
@@ -1626,11 +1757,16 @@ static int get_crl_delta(X509_STORE_CTX *ctx,
     if (!skcrl && crl)
         goto done;
 
-    get_crl_sk(ctx, &crl, &dcrl, &issuer, &crl_score, &reasons, skcrl);
-
-    sk_X509_CRL_pop_free(skcrl, X509_CRL_free);
+    get_crl_sk(ctx, &crl, &dcrl, &issuer, &crl_score, &reasons, skcrl,
+               crldp_names, vfy_cb_err);
 
  done:
+    sk_X509_CRL_pop_free(skcrl, X509_CRL_free);
+    if (*vfy_cb_err != X509_V_OK) {
+        X509_CRL_free(crl);
+        X509_CRL_free(dcrl);
+        crl = dcrl = NULL;
+    }
 
     /* If we got any kind of CRL use it and return success */
     if (crl) {

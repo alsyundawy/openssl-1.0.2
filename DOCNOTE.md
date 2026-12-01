@@ -1,4 +1,4 @@
-# DOCNOTE - OpenSSL 1.0.2zs Unofficial Security Hardening Patch
+# DOCNOTE - OpenSSL 1.0.2zt Unofficial Security Hardening Patch
 
 ## Author & Release Metadata
 
@@ -8,9 +8,9 @@
 - **GitHub**: <https://github.com/alsyundawy>
 - **Location**: DKI Jakarta, Indonesia
 - **Base Version**: `1.0.2zl official` (VMware Photon OS 3 Commercial Upstream Baseline)
-- **Hardened Release Version**: `1.0.2zs` (`OPENSSL_VERSION_NUMBER 0x100022dfL`)
-- **Release Version**: `1.0.2zs-u20260929-rev1`
-- **Release Date**: 2026-09-29
+- **Hardened Release Version**: `1.0.2zt` (`OPENSSL_VERSION_NUMBER 0x100022efL`)
+- **Release Version**: `1.0.2zt-u20261201-rev1`
+- **Release Date**: 2026-12-01
 - **Trust Anchor GPG Key**: `158D99DF8D57040AA8E0EDA58F353DF9007A2BB4`
 
 > 📖 **[`Main Documentation (README.md)`](README.md)** &nbsp;|&nbsp;
@@ -31,16 +31,18 @@
   - [1.3 Workflow B2: In-Tree Patching on Public Upstream OpenSSL 1.0.2u](#13-workflow-b2-in-tree-patching-on-public-upstream-openssl-102u)
   - [1.4 The 8-Phase Patch Engine Architecture](#14-the-8-phase-patch-engine-architecture)
   - [1.5 Disaster Recovery & Atomic Rollback Protocol](#15-disaster-recovery--atomic-rollback-protocol)
-- [2. Complete OpenSSL 1.0.2 Vulnerability Inventory (40 CVEs, 2020–2026)](#2-complete-openssl-102-vulnerability-inventory-40-cves-20202026)
+- [2. Complete OpenSSL 1.0.2 Vulnerability Inventory (42 Official CVEs + Hardening, 2020–2026)](#2-complete-openssl-102-vulnerability-inventory-42-official-cves--hardening-20202026)
 - [3. Deep Technical Vulnerability Analysis & Hardening Details](#3-deep-technical-vulnerability-analysis--hardening-details)
   - [3.1 DTLS Handshake Retransmission Out-Of-Bounds Read (CVE-2026-84782)](#31-dtls-handshake-retransmission-out-of-bounds-read-cve-2026-84782)
-  - [3.2 Relative CRLDP Excessive Memory Allocation (CVE-2026-35189)](#32-relative-crldp-excessive-memory-allocation-cve-2026-35189)
+  - [3.2 Relative CRLDP Excessive Memory Allocation & Thread-Safety (CVE-2026-35189 / CVE-2026-121482)](#32-relative-crldp-excessive-memory-allocation--thread-safety-cve-2026-35189--cve-2026-121482)
   - [3.3 Timing Side-Channel in Generic EC Scalar Multiplication (CVE-2026-54872)](#33-timing-side-channel-in-generic-ec-scalar-multiplication-cve-2026-54872)
   - [3.4 DTLS Record Layer Memory Amplification (CVE-2026-54874)](#34-dtls-record-layer-memory-amplification-cve-2026-54874)
   - [3.5 CMS PWRI RFC 3211 KEK Unwrap Length Validation (CVE-2025-9230)](#35-cms-pwri-rfc-3211-kek-unwrap-length-validation-cve-2025-9230)
   - [3.6 PKCS#7 Verification Use-After-Free (CVE-2026-45447)](#36-pkcs7-verification-use-after-free-cve-2026-45447)
   - [3.7 ASN.1 Primitive Content & Multibyte Boundaries (CVE-2026-34180, CVE-2026-7383)](#37-asn1-primitive-content--multibyte-boundaries-cve-2026-34180-cve-2026-7383)
   - [3.8 CMS Password-Based Encryption Bounds (CVE-2026-9076, CVE-2026-42766, CVE-2025-9230)](#38-cms-password-based-encryption-bounds-cve-2026-9076-cve-2026-42766-cve-2025-9230)
+  - [3.9 PEM Stack Append Use-After-Free (CVE-2026-107493)](#39-pem-stack-append-use-after-free-cve-2026-107493)
+  - [3.10 EC Key Generation Infinite Loop on Group Order <= 1 (CVE-2026-107496)](#310-ec-key-generation-infinite-loop-on-group-order--1-cve-2026-107496)
 - [4. Build & Validation Procedures](#4-build--validation-procedures)
   - [4.1 Production Hardened Build](#41-production-hardened-build)
   - [4.2 Sanitizer Validation Build (ASan / UBSan)](#42-sanitizer-validation-build-asan--ubsan)
@@ -62,7 +64,7 @@ This technical architecture note operates alongside three companion specificatio
 | Document | File Path | Purpose & Scope |
 | :--- | :--- | :--- |
 | **Main Gateway** | [`README.md`](README.md) | High-level project manual, dual implementation workflows, visual overview, and quickstart |
-| **Technical Specs** | [`DOCNOTE.md`](DOCNOTE.md) | Architectural deep dive, 40-CVE audit (2020–2026), 8-phase engine mechanics, and disaster recovery |
+| **Technical Specs** | [`DOCNOTE.md`](DOCNOTE.md) | Architectural deep dive, 42-CVE audit + hardening (2020–2026), 8-phase engine mechanics, and disaster recovery |
 | **Release Changelog** | [`CHANGELOG.md`](CHANGELOG.md) | Granular revision history (`rev1`), 1.0.2zl official rebase, and Keep a Changelog entries |
 | **Security Policy** | [`SECURITY.md`](SECURITY.md) | Supported branch versions, responsible disclosure SLA, and core security invariants |
 
@@ -70,7 +72,7 @@ This technical architecture note operates alongside three companion specificatio
 
 ## Status, Operational Scope & Upstream Provenance
 
-This repository is an **unofficial OpenSSL 1.0.2zs hardening distribution**.
+This repository is an **unofficial OpenSSL 1.0.2zt hardening distribution**.
 
 ### Upstream Provenance & Rebase Baseline
 
@@ -80,12 +82,12 @@ The foundational vendor tree of this repository is rebased directly on the authe
 - **Official SHA-512**: `ea965ec91e2aa0b3ee1e479c3c130efae93f7cbb1fa89551c6c52643a3ab80613866299f0da9fa979148d88e0780f2d908ba6abce79c4a037abf3e9a1175ec0a`
 - **Official Baseline Scope**: Contains all official OpenSSL security fixes from 1.0.2u up to 1.0.2zl (covering CVE-2020-1968 through CVE-2024-13176).
 
-On top of this authentic 1.0.2zl baseline, our hardening patchset brings the source tree to full **OpenSSL 1.0.2zs** standard (September 29, 2026), mitigating all 16 delta vulnerabilities published across 1.0.2zm, 1.0.2zn, 1.0.2zp, 1.0.2zq, 1.0.2zr, and 1.0.2zs.
+On top of this authentic 1.0.2zl baseline, our hardening patchset brings the source tree to full **OpenSSL 1.0.2zt** standard (December 1, 2026), mitigating all 18 official delta vulnerabilities published across 1.0.2zm, 1.0.2zn, 1.0.2zp, 1.0.2zq, 1.0.2zr, 1.0.2zs, and 1.0.2zt, plus defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`).
 
 Expected runtime version string:
 
 ```text
-OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026
+OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026
 ```
 
 > [!IMPORTANT]
@@ -99,17 +101,17 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                 OPENSSL 1.0.2zs IMPLEMENTATION PATHWAYS                     │
+│                 OPENSSL 1.0.2zt IMPLEMENTATION PATHWAYS                     │
 ├──────────────────────────────────────┬──────────────────────────────────────┤
 │  WORKFLOW A: DIRECT COMPILATION      │  WORKFLOW B: IN-TREE PATCHING        │
 │  (Pre-Hardened Git Repository)       │  (Clean Upstream Vendor Tarball)     │
 ├──────────────────────────────────────┼──────────────────────────────────────┤
 │ • Git clone this repository          │ • Path B1 (Enterprise): 1.0.2zl base │
-│ • Rebased on official 1.0.2zl        │   Run patch-openssl-1.0.2zl-to-zs.sh │
-│ • All 16 delta patches pre-applied   │   (16 delta CVE mitigations)         │
-│ • Full 40 CVEs covered natively      │ • Path B2 (Public): 1.0.2u base      │
-│ • No patch script required           │   Run patch-openssl-1.0.2u-to-zs.sh  │
-│ • Build directly with ./config       │   (40 cumulative CVE mitigations)    │
+│ • Rebased on official 1.0.2zl        │   Run patch-openssl-1.0.2zl-to-1.0.2zt.sh│
+│ • All 18 delta patches + hardening   │   (18 official delta CVEs + 121482)  │
+│ • Full 42 CVEs + hardening covered   │ • Path B2 (Public): 1.0.2u base      │
+│ • No patch script required           │   Run patch-openssl-1.0.2u-to-1.0.2zt.sh │
+│ • Build directly with ./config       │   (42 cumulative CVEs + hardening)   │
 │ • Ideal for rapid deployment         │ • Automated timestamped backup       │
 └──────────────────────────────────────┴──────────────────────────────────────┘
 ```
@@ -117,7 +119,7 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 ### 1.1. Workflow A: Direct Compilation from this Pre-Hardened Tree (Recommended)
 
 - **Architecture**:
-  In this repository, the source tree (`crypto/`, `ssl/`) has **already been fully patched** to `1.0.2zs-u20260929-rev1` on top of authentic upstream `1.0.2zl`. Every security boundary, wire-length memory allocation, and bounds check is natively present in the C source files.
+  In this repository, the source tree (`crypto/`, `ssl/`) has **already been fully patched** to `1.0.2zt-u20261201-rev1` on top of authentic upstream `1.0.2zl`. Every security boundary, wire-length memory allocation, and bounds check is natively present in the C source files.
 - **When to Use**:
   Recommended for developers, system administrators, and container builds where you simply require a modern, hardened OpenSSL 1.0.2 build ready to compile immediately.
 - **Execution Protocol**:
@@ -149,7 +151,7 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 ### 1.2. Workflow B1: Enterprise In-Tree Patching on Official OpenSSL 1.0.2zl
 
 - **Architecture**:
-  For enterprise environments with access to the official upstream `openssl-1.0.2zl.tar.gz` archive, the dedicated script [`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh) applies strictly the 16 delta CVE mitigations (2025–2026) required to elevate 1.0.2zl to 1.0.2zs.
+  For enterprise environments with access to the official upstream `openssl-1.0.2zl.tar.gz` archive (or `1.0.2zs`), the dedicated script [`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh) applies the 18 official delta CVE mitigations plus defense-in-depth hardening (2025–2026) required to elevate 1.0.2zl/1.0.2zs to 1.0.2zt.
 - **Execution Protocol**:
 
   ```bash
@@ -158,18 +160,18 @@ To eliminate operational ambiguity, this repository supports two distinct implem
   cd openssl-1.0.2zl
 
   # 2. Download delta patch script
-  curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch-openssl-1.0.2zl-to-1.0.2zs.sh
-  chmod +x patch-openssl-1.0.2zl-to-1.0.2zs.sh
+  curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch-openssl-1.0.2zl-to-1.0.2zt.sh
+  chmod +x patch-openssl-1.0.2zl-to-1.0.2zt.sh
 
   # 3. Verify via dry run, then build and test
-  ./patch-openssl-1.0.2zl-to-1.0.2zs.sh --dry-run
-  ./patch-openssl-1.0.2zl-to-1.0.2zs.sh --build --test
+  ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --dry-run
+  ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --build --test
   ```
 
 ### 1.3. Workflow B2: In-Tree Patching on Public Upstream OpenSSL 1.0.2u
 
 - **Architecture**:
-  For public community users starting from the public 2019 EOL release (`openssl-1.0.2u.tar.gz`), [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh) (or [`patch.sh`](patch.sh)) applies all 40 cumulative CVE mitigations covering 2020 through 2026.
+  For public community users starting from the public 2019 EOL release (`openssl-1.0.2u.tar.gz`), [`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh) (or [`patch.sh`](patch.sh)) applies all cumulative CVE mitigations covering 2020 through December 2026.
 - **Execution Protocol**:
 
   ```bash
@@ -179,8 +181,8 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 
   # 2. Download patch engine
   curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch.sh
-  curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch-openssl-1.0.2u-to-1.0.2zs.sh
-  chmod +x patch.sh patch-openssl-1.0.2u-to-1.0.2zs.sh
+  curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch-openssl-1.0.2u-to-1.0.2zt.sh
+  chmod +x patch.sh patch-openssl-1.0.2u-to-1.0.2zt.sh
 
   # 3. Dry-run and execute
   ./patch.sh --dry-run
@@ -196,7 +198,7 @@ Both patch engines execute across eight sequential, atomic phases:
 2. **Phase 2: Source Tree Authenticity & Legacy Version Check**:
    Verifies that the target directory is an authentic OpenSSL 1.0.2 source tree by parsing `crypto/opensslv.h` and checking the directory structure (`crypto/`, `ssl/`).
 3. **Phase 3: Disaster Recovery Non-Destructive Backup Snapshots**:
-   Before modifying any file, creates an atomic snapshot of all target files into `.openssl102zs-security-backup-YYYYMMDD-HHMMSS/`.
+   Before modifying any file, creates an atomic snapshot of all target files into `.openssl102zt-security-backup-YYYYMMDD-HHMMSS/` (or `.openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/`).
 4. **Phase 4: Idempotent AST/Source Patch Application**:
    Applies AST-bounded patches to C files with strict idempotency guards (`ALSYUNDAWY-CVE-*`). Re-running skips already-patched files cleanly without duplicate blocks.
 5. **Phase 5: Post-Patch Pattern Audit & Security Marker Verification**:
@@ -214,17 +216,17 @@ If a build fails or if an environment must be restored to its pristine upstream 
 
 ```bash
 # Automated atomic rollback via patch engine
-./patch-openssl-1.0.2zl-to-1.0.2zs.sh --rollback .openssl102zs-security-backup-YYYYMMDD-HHMMSS
+./patch-openssl-1.0.2zl-to-1.0.2zt.sh --rollback .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS
 
 # Manual atomic restoration
-cp -a .openssl102zs-security-backup-YYYYMMDD-HHMMSS/* .
+cp -a .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/* .
 ```
 
 ---
 
-## 2. Complete OpenSSL 1.0.2 Vulnerability Inventory (40 CVEs, 2020–2026)
+## 2. Complete OpenSSL 1.0.2 Vulnerability Inventory (42 Official CVEs + Hardening, 2020–2026)
 
-The following inventory lists all 40 vulnerabilities affecting OpenSSL 1.0.2 published by the OpenSSL Project between 2020-01-01 and 2026-09-29 (source: <https://openssl-library.org/news/vulnerabilities-1.0.2/>):
+The following inventory lists all 42 official vulnerabilities affecting OpenSSL 1.0.2 published by the OpenSSL Project between 2020-01-01 and 2026-12-01 (source: <https://openssl-library.org/news/vulnerabilities-1.0.2/>), plus defense-in-depth backport hardening for `CVE-2026-121482`:
 
 | CVE ID             | Severity | Published Date | 1.0.2 Upstream Target | Issue Summary & Scope                                                                        |
 | :----------------- | :------- | :------------- | :-------------------- | :------------------------------------------------------------------------------------------- |
@@ -268,6 +270,11 @@ The following inventory lists all 40 vulnerabilities affecting OpenSSL 1.0.2 pub
 | **CVE-2026-84782** | High     | 2026-09-29     | 1.0.2zs               | Out-of-bounds read & state corruption in DTLS handshake retransmissions (`ssl/d1_both.c`, `ssl/d1_lib.c`) |
 | **CVE-2026-35189** | Low      | 2026-09-29     | 1.0.2zs               | Excessive heap memory allocation in relative CRLDP parsing (`crypto/x509v3/v3_purp.c`, `crypto/x509/x509_vfy.c`, `crypto/x509v3/v3_crld.c`) |
 | **CVE-2026-54872** | Low      | 2026-09-29     | 1.0.2zs               | Timing side-channel in generic EC scalar multiplication ladder for non-NIST curves (`crypto/ec/ec_mult.c`) |
+| **CVE-2026-107496** | Low     | 2026-11-10     | 1.0.2zt               | Infinite loop in `EC_KEY_generate_key()` when group order <= 1 (`crypto/ec/ec_key.c`) |
+| **CVE-2026-107493** | Low     | 2026-11-17     | 1.0.2zt               | Use-after-free when appending to non-NULL stack fails in `PEM_X509_INFO_read_bio()` (`crypto/pem/pem_info.c`) |
+
+> [!NOTE]
+> **Defense-in-Depth Hardening for `CVE-2026-121482` (2026-11-24)**: Although upstream marked pristine `1.0.2` unaffected, the `1.0.2zs` deferral of `DIST_POINT_set_dpname()` mutated `dp->distpoint->dpname` lazily inside `crl_crldp_check()`. In `1.0.2zt`, `crypto/x509/x509_vfy.c` replaces that shared mutation with thread-safe per-verification caching (`get_crldp_full_names()`, `crldp_full_name()`, and `MAX_DP_NAMES = 16`).
 
 ---
 
@@ -294,19 +301,25 @@ The following inventory lists all 40 vulnerabilities affecting OpenSSL 1.0.2 pub
       return 0;
   ```
 
-### 3.2. Relative CRLDP Excessive Memory Allocation (CVE-2026-35189)
+### 3.2. Relative CRLDP Excessive Memory Allocation & Thread-Safety (CVE-2026-35189 / CVE-2026-121482)
 
-- **Subsystems**: `crypto/x509v3/v3_purp.c` (`setup_dp`), `crypto/x509/x509_vfy.c` (`crl_crldp_check`), and `crypto/x509v3/v3_crld.c` (`DIST_POINT_set_dpname`)
-- **Severity**: Low / Moderate DoS (CVSS 5.3)
-- **Vulnerability Mechanism**: During X.509 extension caching on every certificate received during a TLS handshake, `setup_dp()` eagerly called `DIST_POINT_set_dpname` for every relative distribution point (`nameRelativeToCRLIssuer`). Each invocation cloned issuer names with `X509_NAME_dup()` and generated cached DER encodings. Malicious certificates containing hundreds or thousands of relative distribution points consumed several hundred megabytes of resident heap memory per handshake, causing Denial of Service.
+- **Subsystems**: `crypto/x509v3/v3_purp.c` (`setup_dp`), `crypto/x509/x509_vfy.c` (`check_cert`, `get_crldp_full_names`, `crldp_full_name`, `crl_crldp_check`), and `crypto/x509v3/v3_crld.c` (`DIST_POINT_set_dpname`)
+- **Severity**: Low / Moderate DoS & Concurrency Hardening (CVSS 5.3 / CWE-770, CWE-407, CWE-362)
+- **Vulnerability Mechanism**: During X.509 extension caching on every certificate received during a TLS handshake, `setup_dp()` eagerly called `DIST_POINT_set_dpname` for every relative distribution point (`nameRelativeToCRLIssuer`). Each invocation cloned issuer names with `X509_NAME_dup()`. Furthermore, lazily writing back into `dp->distpoint->dpname` inside `crl_crldp_check()` risked non-thread-safe mutations on shared `X509` objects and $O(D \cdot C)$ recomputation across failed CRLs without a cap (`CVE-2026-121482`).
 - **Defensive Mitigation**:
-  Postpones full name computation in `setup_dp()`, performing `DIST_POINT_set_dpname` strictly on demand only when a candidate CRL is actively matched in `crl_crldp_check()`:
+  Postpones full name computation in `setup_dp()` (`CVE-2026-35189`), and in `1.0.2zt` builds per-verification relative names on the caller stack via `get_crldp_full_names()` and `crldp_full_name()` without mutating `dp->distpoint->dpname`, enforcing `MAX_DP_NAMES` (`16`):
 
   ```c
-  /* ALSYUNDAWY-CVE-2026-35189: on-demand computation only when checking candidate CRL */
-  if (dp->distpoint && dp->distpoint->type == 1 && dp->distpoint->dpname == NULL) {
-      /* compute iname and invoke DIST_POINT_set_dpname on demand */
+  /* ALSYUNDAWY-CVE-2026-35189 / ALSYUNDAWY-CVE-2026-121482 */
+  if (dp->distpoint != NULL && dp->distpoint->type == 1) {
+      if (*crldp_names == NULL) {
+          *crldp_names = get_crldp_full_names(x, vfy_cb_err);
+          if (*crldp_names == NULL)
+              return 0;
+      }
+      dpname = sk_X509_NAME_value(*crldp_names, i);
   }
+  match = idp_check_dp(dp->distpoint, dpname, crl->idp->distpoint);
   ```
 
 ### 3.3. Timing Side-Channel in Generic EC Scalar Multiplication (CVE-2026-54872)
@@ -397,6 +410,36 @@ The following inventory lists all 40 vulnerabilities affecting OpenSSL 1.0.2 pub
 - **Defensive Mitigation**:
   Rejects ciphers with block size $< 4$, validates RFC3211 KEK unwrap lengths, and verifies KDF algorithm structure pointers before access.
 
+### 3.9. PEM Stack Append Use-After-Free (CVE-2026-107493)
+
+- **Subsystems**: `crypto/pem/pem_info.c` (`PEM_X509_INFO_read_bio()`, `PEM_X509_INFO_read()`)
+- **Severity**: Low (CWE-416)
+- **Vulnerability Mechanism**: When a caller passed a non-`NULL` `STACK_OF(X509_INFO) *sk` to `PEM_X509_INFO_read_bio()`, a parse error partway through the stream executed an unconditional error loop over all indices `0..sk_X509_INFO_num(ret)-1`, freeing even pre-existing entries supplied by the caller while returning `NULL` (leaving caller pointers dangling).
+- **Defensive Mitigation**:
+  Captures `preserve_cnt = sk_X509_INFO_num(sk)` on entry and restricts error cleanup to popping and freeing only entries appended during the current invocation (`while (ret != NULL && sk_X509_INFO_num(ret) > preserve_cnt)`):
+
+  ```c
+  /* ALSYUNDAWY-CVE-2026-107493: only free newly appended entries on failure */
+  while (ret != NULL && sk_X509_INFO_num(ret) > preserve_cnt)
+      X509_INFO_free(sk_X509_INFO_pop(ret));
+  ```
+
+### 3.10. EC Key Generation Infinite Loop on Group Order <= 1 (CVE-2026-107496)
+
+- **Subsystems**: `crypto/ec/ec_key.c` (`EC_KEY_generate_key()`)
+- **Severity**: Low (CWE-835)
+- **Vulnerability Mechanism**: `EC_KEY_generate_key()` loops `do BN_rand_range(priv_key, order); while (BN_is_zero(priv_key));`. For any custom EC group with order <= 1 (e.g., crafted explicit curve parameters in CMS/PKCS#7 validation), `BN_rand_range(priv_key, 1)` always returns `0`, trapping the thread in an infinite CPU loop.
+- **Defensive Mitigation**:
+  Explicitly validates group order before sampling:
+
+  ```c
+  /* ALSYUNDAWY-CVE-2026-107496: reject group order <= 1 before sampling */
+  if (BN_cmp(order, BN_value_one()) <= 0) {
+      ECerr(EC_F_EC_KEY_GENERATE_KEY, EC_R_INVALID_GROUP_ORDER);
+      goto err;
+  }
+  ```
+
 ---
 
 ## 4. Build & Validation Procedures
@@ -453,7 +496,7 @@ make test
 Verify all security markers in the source files:
 
 ```bash
-# 1. Inspect ALSYUNDAWY CVE markers (expected: >= 23 instances)
+# 1. Inspect ALSYUNDAWY CVE markers (expected: >= 30 instances across crypto/ & ssl/)
 grep -R "ALSYUNDAWY-CVE-" crypto/ ssl/
 
 # 2. Inspect CMS memory cleansing markers
@@ -469,10 +512,10 @@ If you need to revert changes to the state before running the patch engines:
 
 ```bash
 # Automated atomic rollback
-./patch-openssl-1.0.2zl-to-1.0.2zs.sh --rollback .openssl102zs-security-backup-YYYYMMDD-HHMMSS
+./patch-openssl-1.0.2zl-to-1.0.2zt.sh --rollback .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS
 
 # Or manual restoration via POSIX copy
-cp -a .openssl102zs-security-backup-YYYYMMDD-HHMMSS/* .
+cp -a .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/* .
 ```
 
 ---
@@ -491,20 +534,20 @@ This repository is hardened against all 17 descriptor suites reported in MegaLin
 
 ### 6.2. 14-Dimension Verification Matrix
 
-Based on the authoritative production code review ([`openssl-1.0.2zs-final-code-review.md`](openssl-1.0.2zs-final-code-review.md)):
+Based on the authoritative production code review ([`openssl-1.0.2zt-final-code-review.md`](openssl-1.0.2zt-final-code-review.md)):
 
 | Dimension | Verification Evidence | Result |
 | :--- | :--- | :--- |
-| **1. Bug Review** | Boundary checks in DTLS buffer offsets; NULL guards in CRLDP lookups; fixed limb indexing in EC scalar ladder | :white_check_mark: PASSED |
-| **2. Syntax Review** | 100% ANSI C89 / ISO C90 compliant. All variable declarations scoped at block entry. ShellCheck clean | :white_check_mark: PASSED |
-| **3. Runtime Review** | Shared libraries link cleanly; version banner verified (`OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026`); 100% `make test` pass | :white_check_mark: PASSED |
-| **4. Logic Review** | DTLS write state machine protected during partial writes; on-demand relative CRLDP evaluation prevents premature resolution | :white_check_mark: PASSED |
-| **5. Memory Review** | CWE-770 (memory exhaustion) eliminated; CWE-125 (heap OOB read) eliminated; zero memory leaks across test passes | :white_check_mark: PASSED |
-| **6. Dead Code Review** | Unused variables (`iname`, `i` in `v3_purp.c`) cleanly excised; zero orphan code or debug remnants | :white_check_mark: PASSED |
-| **7. Duplicate Code Review** | Relative issuer lookup consolidated into single execution path in `x509_vfy.c`; zero copy-paste redundancy | :white_check_mark: PASSED |
+| **1. Bug Review** | Boundary checks in DTLS buffer offsets; stack depth bounds in PEM reader; order <= 1 checks in EC keygen; thread-safe CRLDP lookup | :white_check_mark: PASSED |
+| **2. Syntax Review** | 100% ANSI C89 / ISO C90 compliant. All variable declarations scoped at block entry. ShellCheck & shfmt clean | :white_check_mark: PASSED |
+| **3. Runtime Review** | Shared libraries link cleanly; version banner verified (`OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026`); 100% `make test` pass | :white_check_mark: PASSED |
+| **4. Logic Review** | DTLS write state machine protected during partial writes; caller-supplied PEM stack entries preserved across error cleanup | :white_check_mark: PASSED |
+| **5. Memory Review** | CWE-416 (PEM stack UAF) eliminated; CWE-770 (CRLDP cap `MAX_DP_NAMES=16`) enforced; CWE-125 eliminated; zero memory leaks | :white_check_mark: PASSED |
+| **6. Dead Code Review** | Unused variables and legacy shared `dp->distpoint->dpname` mutation cleanly replaced; zero orphan code | :white_check_mark: PASSED |
+| **7. Duplicate Code Review** | Relative issuer resolution consolidated in `crldp_full_name()` in `x509_vfy.c`; zero copy-paste redundancy | :white_check_mark: PASSED |
 | **8. Circular Dependency** | Header tree dependency graphs verified acyclic (DAG); zero cyclic includes between `crypto/` and `ssl/` | :white_check_mark: PASSED |
-| **9. Performance Bottleneck** | Certificate parsing speed improved for certs with CRLDPs; EC constant-time padding incurs negligible overhead | :white_check_mark: PASSED |
-| **10. Security Vulnerability** | All 3 1.0.2zs CVEs (CVE-2026-84782, CVE-2026-35189, CVE-2026-54872) fully mitigated; cumulative 40 CVEs protected | :white_check_mark: PASSED |
+| **9. Performance Bottleneck** | Relative CRLDP full names built once per certificate check ($O(D + C)$ instead of $O(D \cdot C)$); bounded by `MAX_DP_NAMES` | :white_check_mark: PASSED |
+| **10. Security Vulnerability** | Both 1.0.2zt CVEs (`CVE-2026-107493`, `CVE-2026-107496`) + `CVE-2026-121482` hardening mitigated; cumulative 42 official CVEs protected | :white_check_mark: PASSED |
 | **11. Maintainability** | Canonical `ALSYUNDAWY-CVE-` markers; synchronized documentation (`DOCNOTE.md`, `CHANGELOG.md`, `README.md`, `NEWS`, `CHANGES`) | :white_check_mark: PASSED |
 | **12. Scalability** | Client certificate flood memory footprint reduced by orders of magnitude; DTLS lossy network retransmission stabilized | :white_check_mark: PASSED |
 | **13. Readability** | Adheres strictly to OpenSSL K&R C89 conventions; descriptive variable names and explanatory comments | :white_check_mark: PASSED |

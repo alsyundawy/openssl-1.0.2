@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# OpenSSL 1.0.2zs Unofficial Security Hardening & Vulnerability Remediation Patchset.
+# OpenSSL 1.0.2zt Unofficial Security Hardening & Vulnerability Remediation Patchset.
 #
 # Idempotent source-level patching and automated auditing engine for OpenSSL 1.0.2.
 # Incorporates verified vulnerability mitigations from upstream Extended Support
-# advisories published between 2020 and 2026 up to version 1.0.2zs (2026-09-29).
+# advisories published between 2020 and 2026 up to version 1.0.2zt (2026-12-01).
 # Designed for legacy infrastructure, critical embedded hardware, and air-gapped
 # industrial systems requiring maximum security posture while migration to OpenSSL
 # 3.0+ LTS or 3.5+ LTS is planned or underway.
@@ -13,15 +13,15 @@
 # Website             : https://www.alsyundawy.com
 # GitHub              : https://github.com/alsyundawy
 # Location            : DKI Jakarta, Indonesia
-# Base Version        : 1.0.2zs
-# Release Version     : 1.0.2zs-u20260929-rev1
-# Release Date        : 2026-09-29
+# Base Version        : 1.0.2u / 1.0.2zl / 1.0.2zr / 1.0.2zs
+# Release Version     : 1.0.2zt-u20261201-rev1
+# Release Date        : 2026-12-01
 #
 # Modular Execution Architecture (Phases 1 - 8):
 #   Phase 1: Preflight Environment & Tooling Verification
 #   Phase 2: Source Tree Authenticity & Legacy Version Validation
 #   Phase 3: Disaster Recovery Non-Destructive Backup Snapshots
-#   Phase 4: Idempotent AST/Source Patch Application (34 Mitigations)
+#   Phase 4: Idempotent AST/Source Patch Application (37+ Mitigations)
 #   Phase 5: Post-Patch Pattern Audit & Security Marker Verification
 #   Phase 6: Production Hardened Compilation & Linker Validation
 #   Phase 7: Comprehensive Cryptographic Test Suite Execution
@@ -37,7 +37,8 @@ DO_TEST=0
 DRY_RUN=0
 ROLLBACK_DIR=""
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BACKUP_DIR=".openssl102zs-security-backup-${STAMP}"
+BACKUP_DIR=".openssl102zt-security-backup-${STAMP}"
+BACKUP_CREATED=0
 DOCNOTE_FILE="DOCNOTE.md"
 
 log() { printf '[INFO] %s\n' "$*"; }
@@ -50,7 +51,7 @@ die() {
 
 usage() {
 	cat <<'EOF'
-Usage: patch-openssl-1.0.2u-to-1.0.2zr.sh [OPTIONS] [SOURCE_DIR]
+Usage: patch-openssl-1.0.2u-to-1.0.2zt.sh [OPTIONS] [SOURCE_DIR]
 
 Options:
   -h, --help               Display this help message and exit.
@@ -65,10 +66,10 @@ Environment Variables:
   DO_TEST=1                Equivalent to --test.
 
 Examples:
-  ./patch-openssl-1.0.2u-to-1.0.2zr.sh --dry-run
-  ./patch-openssl-1.0.2u-to-1.0.2zr.sh
-  ./patch-openssl-1.0.2u-to-1.0.2zr.sh --build --test
-  ./patch-openssl-1.0.2u-to-1.0.2zr.sh --rollback .openssl102zr-security-backup-20260923-010000
+  ./patch-openssl-1.0.2u-to-1.0.2zt.sh --dry-run
+  ./patch-openssl-1.0.2u-to-1.0.2zt.sh
+  ./patch-openssl-1.0.2u-to-1.0.2zt.sh --build --test
+  ./patch-openssl-1.0.2u-to-1.0.2zt.sh --rollback .openssl102zt-security-backup-20261201-010000
 EOF
 }
 
@@ -129,6 +130,10 @@ PATCH_FILES=(
 	"crypto/x509v3/v3_crld.c"
 	"crypto/rsa/rsa_pmeth.c"
 	"crypto/ec/ec_mult.c"
+	"crypto/ec/ec_key.c"
+	"crypto/ec/ectest.c"
+	"crypto/pem/pem_info.c"
+	"crypto/x509/verify_extra_test.c"
 	"ssl/d1_pkt.c"
 	"ssl/d1_both.c"
 	"ssl/d1_lib.c"
@@ -164,6 +169,28 @@ perform_rollback() {
 	ok "Pemulihan selesai. Total file dipulihkan: ${restored}"
 	exit 0
 }
+
+on_error() {
+	local exit_code=$?
+	local line_no=$1
+	warn "Terjadi kegagalan pada baris ${line_no} (exit code: ${exit_code})."
+	if [[ ${BACKUP_CREATED} -eq 1 && -d "${BACKUP_DIR}" ]]; then
+		warn "Memulai automatic rollback dari snapshot: ${BACKUP_DIR}"
+		for f in "${PATCH_FILES[@]}"; do
+			if [[ -f "${BACKUP_DIR}/${f}" ]]; then
+				mkdir -p "$(dirname "${f}")"
+				cp -a "${BACKUP_DIR}/${f}" "${f}"
+			fi
+		done
+		if [[ -f "${BACKUP_DIR}/${DOCNOTE_FILE}" ]]; then
+			cp -a "${BACKUP_DIR}/${DOCNOTE_FILE}" "${DOCNOTE_FILE}"
+		fi
+		warn "Rollback darurat selesai. Keadaan file dikembalikan."
+	fi
+	exit "${exit_code}"
+}
+
+trap 'on_error ${LINENO}' ERR
 
 if [[ -n ${ROLLBACK_DIR} ]]; then
 	perform_rollback "${ROLLBACK_DIR}"
@@ -245,6 +272,7 @@ phase3_backup() {
 
 	log "Membuat direktori snapshot backup: ${BACKUP_DIR}"
 	mkdir -p "${BACKUP_DIR}"
+	BACKUP_CREATED=1
 
 	for f in "${PATCH_FILES[@]}"; do
 		if [[ -f ${f} ]]; then
@@ -264,7 +292,7 @@ phase3_backup() {
 # PHASE 4: IDEMPOTENT AST/SOURCE PATCH APPLICATION (31 MITIGATIONS)
 # ------------------------------------------------------------------------------
 phase4_patch_application() {
-	log "=== Phase 4: Idempotent AST/Source Patch Application (34 Mitigations) ==="
+	log "=== Phase 4: Idempotent AST/Source Patch Application (37+ Mitigations) ==="
 
 	python3 - "${DRY_RUN}" <<'PY_PATCH'
 import sys
@@ -280,6 +308,8 @@ def fail(msg):
 def ok(msg):
     print(f"[OK]   {msg}")
 
+VFS = {}
+
 def path(rel):
     p = ROOT / rel
     if not p.is_file():
@@ -287,116 +317,91 @@ def path(rel):
     return p
 
 def read(rel):
+    if DRY_RUN and rel in VFS:
+        return VFS[rel]
     return path(rel).read_text(encoding="utf-8", errors="surrogateescape")
 
 def write(rel, data):
-    if not DRY_RUN:
+    if DRY_RUN:
+        VFS[rel] = data
+    else:
         path(rel).write_text(data, encoding="utf-8", errors="surrogateescape")
 
-def replace_once(rel, old, new, label):
+def replace_once(rel, old, new, label, alt_old=None, alt_new=None):
     data = read(rel)
-    if new in data:
+    if new in data or (alt_new and alt_new in data):
         status_suffix = " (dry-run)" if DRY_RUN else ""
         ok(f"{label}: sudah terpasang (idempotent){status_suffix}")
         return
-    if old not in data:
-        fail(f"{label}: pattern lama tidak ditemukan di {rel}")
-    if DRY_RUN:
-        ok(f"{label}: siap dipatch (pattern lama cocok) [DRY-RUN]")
-        return
-    data = data.replace(old, new, 1)
-    write(rel, data)
-    ok(f"{label}: patched")
+    target = old
+    if target not in data and alt_old:
+        if isinstance(alt_old, (list, tuple)):
+            for cand in alt_old:
+                if cand in data:
+                    target = cand
+                    break
+        elif alt_old in data:
+            target = alt_old
+    if target not in data:
+        fail(f"Target pola lama untuk '{label}' tidak ditemukan di {rel}")
+    count = data.count(target)
+    if count != 1:
+        fail(f"Pola untuk '{label}' ditemukan {count} kali di {rel} (diharuskan tepat 1)")
+    new_data = data.replace(target, new, 1)
+    write(rel, new_data)
+    action = "[DRY-RUN] Terverifikasi penggantian" if DRY_RUN else "Berhasil diterapkan"
+    ok(f"{label}: {action} pada {rel}")
 
 rel = "crypto/opensslv.h"
 data = read(rel)
+target_num = '# define OPENSSL_VERSION_NUMBER  0x100022efL'
+target_fips = '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zt-alsyundawy-u20261201-fips  1 Dec 2026"'
+target_std = '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026"'
 
-if "1.0.2zs-alsyundawy-u20260929" not in data:
-    before = data
-    data = data.replace(
-        '# define OPENSSL_VERSION_NUMBER  0x100022cfL',
-        '# define OPENSSL_VERSION_NUMBER  0x100022dfL',
-        1
-    )
-    data = data.replace(
-        '# define OPENSSL_VERSION_NUMBER  0x1000225fL',
-        '# define OPENSSL_VERSION_NUMBER  0x100022dfL',
-        1
-    )
-    data = data.replace(
-        '# define OPENSSL_VERSION_NUMBER  0x1000226fL',
-        '# define OPENSSL_VERSION_NUMBER  0x100022dfL',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zr-alsyundawy-u20260825-fips  25 Aug 2026"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929-fips  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zr-alsyundawy-u20260825  25 Aug 2026"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zl-alsyundawy-u20260614-fips  14 Jun 2026"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929-fips  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zl-alsyundawy-u20260614  14 Jun 2026"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zl-alsyundawy-u20260825-fips  25 Aug 2026"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929-fips  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zl-alsyundawy-u20260825  25 Aug 2026"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zl-fips  11 Feb 2025"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929-fips  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zl  11 Feb 2025"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '# define OPENSSL_VERSION_NUMBER  0x1000215fL',
-        '# define OPENSSL_VERSION_NUMBER  0x100022dfL',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2u  20 Dec 2019"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
-        1
-    )
-    data = data.replace(
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2u-fips  20 Dec 2019"',
-        '#  define OPENSSL_VERSION_TEXT    "OpenSSL 1.0.2zs-alsyundawy-u20260929-fips  29 Sep 2026"',
-        1
-    )
-    if data == before:
-        fail("Version label: string OpenSSL 1.0.2 standar tidak ditemukan")
-    write(rel, data)
-    ok("Version label unofficial: patched")
-else:
+if target_num in data and target_fips in data and target_std in data:
     status_suffix = " (dry-run)" if DRY_RUN else ""
-    ok(f"Version label unofficial: sudah terpasang (idempotent){status_suffix}")
-    ok("Version label unofficial: sudah terpasang")
+    ok(f"Version label unofficial (1.0.2zt): sudah terpasang (idempotent){status_suffix}")
+else:
+    before = data
+    for old_num in (
+        '0x1000215fL',
+        '0x1000225fL',
+        '0x1000226fL',
+        '0x100022cfL',
+        '0x100022dfL',
+    ):
+        data = data.replace(f'# define OPENSSL_VERSION_NUMBER  {old_num}', target_num, 1)
+    for old_fips in (
+        '"OpenSSL 1.0.2u-fips  20 Dec 2019"',
+        '"OpenSSL 1.0.2zl-fips  11 Feb 2025"',
+        '"OpenSSL 1.0.2zl-alsyundawy-u20260614-fips  14 Jun 2026"',
+        '"OpenSSL 1.0.2zl-alsyundawy-u20260825-fips  25 Aug 2026"',
+        '"OpenSSL 1.0.2zr-alsyundawy-u20260825-fips  25 Aug 2026"',
+        '"OpenSSL 1.0.2zs-alsyundawy-u20260929-fips  29 Sep 2026"',
+    ):
+        data = data.replace(f'#  define OPENSSL_VERSION_TEXT    {old_fips}', target_fips, 1)
+    for old_std in (
+        '"OpenSSL 1.0.2u  20 Dec 2019"',
+        '"OpenSSL 1.0.2zl  11 Feb 2025"',
+        '"OpenSSL 1.0.2zl-alsyundawy-u20260614  14 Jun 2026"',
+        '"OpenSSL 1.0.2zl-alsyundawy-u20260825  25 Aug 2026"',
+        '"OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026"',
+        '"OpenSSL 1.0.2zs-alsyundawy-u20260929  29 Sep 2026"',
+    ):
+        data = data.replace(f'#  define OPENSSL_VERSION_TEXT    {old_std}', target_std, 1)
+    if data == before or target_num not in data or target_std not in data:
+        fail("Version label: string OpenSSL 1.0.2 standar/legacy tidak ditemukan")
+    write(rel, data)
+    action = "[DRY-RUN] Terverifikasi penggantian" if DRY_RUN else "Berhasil diterapkan"
+    ok(f"Version label unofficial (1.0.2zt): {action} pada {rel}")
 
 replace_once(
     "crypto/asn1/tasn_dec.c",
-    '#include <stddef.h>\n#include <string.h>\n',
-    '#include <stddef.h>\n#include <limits.h>\n#include <string.h>\n',
-    "ASN.1 tasn_dec include limits.h"
+    '#include <string.h>\n#include <openssl/asn1.h>\n',
+    '#include <string.h>\n#include <limits.h>\n#include <openssl/asn1.h>\n',
+    "ASN.1 tasn_dec include limits.h",
+    alt_old='#include <stddef.h>\n#include <string.h>\n',
+    alt_new='#include <limits.h>'
 )
 
 replace_once(
@@ -409,9 +414,8 @@ replace_once(
     '''    /* We now have content length and type: translate into a structure */
     /*
      * ALSYUNDAWY-CVE-2026-34180:
-     * asn1_ex_c2i() and many legacy primitive decoders take int lengths.
-     * Reject attacker supplied primitive content that cannot be represented
-     * safely as int before the implicit conversion.
+     * Reject negative or excessive primitive content lengths before
+     * delegating to type-specific parsing routines.
      */
     if (len < 0 || len > INT_MAX) {
         ASN1err(ASN1_F_ASN1_D2I_EX_PRIMITIVE, ASN1_R_TOO_LONG);
@@ -422,7 +426,8 @@ replace_once(
     if (!asn1_ex_c2i(pval, cont, len, utype, &free_cont, it))
         goto err;
 ''',
-    "CVE-2026-34180 ASN.1 primitive length guard"
+    "CVE-2026-34180 ASN.1 primitive length guard",
+    alt_new="ALSYUNDAWY-CVE-2026-34180:"
 )
 
 replace_once(
@@ -1343,13 +1348,478 @@ replace_once(
     "CVE-2026-35189 Postpone relative CRLDP name computation"
 )
 
+
+# CVE-2026-35189 & CVE-2026-121482: crypto/x509/x509_vfy.c
 replace_once(
     "crypto/x509/x509_vfy.c",
-    '''    for (i = 0; i < sk_DIST_POINT_num(x->crldp); i++) {
+    '''#define CRL_SCORE_TIME_DELTA    0x002
+
+static int null_callback(int ok, X509_STORE_CTX *e);''',
+    '''#define CRL_SCORE_TIME_DELTA    0x002
+
+/*
+ * ALSYUNDAWY-CVE-2026-121482:
+ * Maximum number of relative CRL distribution points permitted per certificate
+ * during CRL verification, bounding both CPU time and heap allocations.
+ */
+#define MAX_DP_NAMES            16
+
+static int null_callback(int ok, X509_STORE_CTX *e);''',
+    "CVE-2026-121482 MAX_DP_NAMES upper bound definition"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
+                         unsigned int *preasons, X509_CRL *crl, X509 *x);
+static int get_crl_delta(X509_STORE_CTX *ctx,
+                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x);
+static void get_delta_sk(X509_STORE_CTX *ctx, X509_CRL **dcrl,
+                         int *pcrl_score, X509_CRL *base,
+                         STACK_OF(X509_CRL) *crls);
+static void crl_akid_check(X509_STORE_CTX *ctx, X509_CRL *crl, X509 **pissuer,
+                           int *pcrl_score);
+static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
+                           unsigned int *preasons);
+static int check_crl_path(X509_STORE_CTX *ctx, X509 *x);
+static int check_crl_chain(X509_STORE_CTX *ctx,
+                           STACK_OF(X509) *cert_path,
+                           STACK_OF(X509) *crl_path);
+
+static int internal_verify(X509_STORE_CTX *ctx);''',
+    '''static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
+                         unsigned int *preasons, X509_CRL *crl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err);
+static int get_crl_delta(X509_STORE_CTX *ctx,
+                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err);
+static void get_delta_sk(X509_STORE_CTX *ctx, X509_CRL **dcrl,
+                         int *pcrl_score, X509_CRL *base,
+                         STACK_OF(X509_CRL) *crls);
+static void crl_akid_check(X509_STORE_CTX *ctx, X509_CRL *crl, X509 **pissuer,
+                           int *pcrl_score);
+static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
+                           unsigned int *preasons,
+                           STACK_OF(X509_NAME) **crldp_names,
+                           int *vfy_cb_err);
+static int check_crl_path(X509_STORE_CTX *ctx, X509 *x);
+static int check_crl_chain(X509_STORE_CTX *ctx,
+                           STACK_OF(X509) *cert_path,
+                           STACK_OF(X509) *crl_path);
+
+static int internal_verify(X509_STORE_CTX *ctx);
+static X509_NAME *crldp_full_name(X509 *x, const DIST_POINT *dp);
+static STACK_OF(X509_NAME) *get_crldp_full_names(X509 *cert, int *vfy_cb_err);''',
+    "CVE-2026-121482 thread-safe CRLDP helper prototypes"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''    int ok, cnum;
+    unsigned int last_reasons;
+    cnum = ctx->error_depth;
+    x = sk_X509_value(ctx->chain, cnum);
+    ctx->current_cert = x;
+    ctx->current_issuer = NULL;
+    ctx->current_crl_score = 0;
+    ctx->current_reasons = 0;
+    if (x->ex_flags & EXFLAG_PROXY)
+        return 1;
+    while (ctx->current_reasons != CRLDP_ALL_REASONS) {
+        last_reasons = ctx->current_reasons;
+        /* Try to retrieve relevant CRL */
+        if (ctx->get_crl)
+            ok = ctx->get_crl(ctx, &crl, x);
+        else
+            ok = get_crl_delta(ctx, &crl, &dcrl, x);
+        /*
+         * If error looking up CRL, nothing we can do except notify callback
+         */
+        if (!ok) {
+            ctx->error = X509_V_ERR_UNABLE_TO_GET_CRL;
+            ok = ctx->verify_cb(0, ctx);
+            goto err;
+        }''',
+    '''    int ok, cnum;
+    unsigned int last_reasons;
+    STACK_OF(X509_NAME) *crldp_names = NULL;
+    int vfy_cb_err = X509_V_OK;
+    cnum = ctx->error_depth;
+    x = sk_X509_value(ctx->chain, cnum);
+    ctx->current_cert = x;
+    ctx->current_issuer = NULL;
+    ctx->current_crl_score = 0;
+    ctx->current_reasons = 0;
+    if (x->ex_flags & EXFLAG_PROXY)
+        return 1;
+    while (ctx->current_reasons != CRLDP_ALL_REASONS) {
+        last_reasons = ctx->current_reasons;
+        /* Try to retrieve relevant CRL */
+        if (ctx->get_crl)
+            ok = ctx->get_crl(ctx, &crl, x);
+        else
+            ok = get_crl_delta(ctx, &crl, &dcrl, x, &crldp_names, &vfy_cb_err);
+        /*
+         * If error looking up CRL, nothing we can do except notify callback
+         */
+        if (!ok) {
+            if (vfy_cb_err == X509_V_OK)
+                vfy_cb_err = X509_V_ERR_UNABLE_TO_GET_CRL;
+            ctx->error = vfy_cb_err;
+            ok = ctx->verify_cb(0, ctx);
+            goto err;
+        }''',
+    "CVE-2026-121482 check_cert per-verification crldp_names state"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    ''' err:
+    X509_CRL_free(crl);
+    X509_CRL_free(dcrl);
+
+    ctx->current_crl = NULL;''',
+    ''' err:
+    X509_CRL_free(crl);
+    X509_CRL_free(dcrl);
+    sk_X509_NAME_pop_free(crldp_names, X509_NAME_free);
+
+    ctx->current_crl = NULL;''',
+    "CVE-2026-121482 check_cert cleanup crldp_names"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''static int get_crl_sk(X509_STORE_CTX *ctx, X509_CRL **pcrl, X509_CRL **pdcrl,
+                      X509 **pissuer, int *pscore, unsigned int *preasons,
+                      STACK_OF(X509_CRL) *crls)
+{
+    int i, crl_score, best_score = *pscore;
+    unsigned int reasons, best_reasons = 0;
+    X509 *x = ctx->current_cert;
+    X509_CRL *crl, *best_crl = NULL;
+    X509 *crl_issuer = NULL, *best_crl_issuer = NULL;
+
+    for (i = 0; i < sk_X509_CRL_num(crls); i++) {
+        crl = sk_X509_CRL_value(crls, i);
+        reasons = *preasons;
+        crl_score = get_crl_score(ctx, &crl_issuer, &reasons, crl, x);
+        if (crl_score < best_score || crl_score == 0)
+            continue;''',
+    '''static int get_crl_sk(X509_STORE_CTX *ctx, X509_CRL **pcrl, X509_CRL **pdcrl,
+                      X509 **pissuer, int *pscore, unsigned int *preasons,
+                      STACK_OF(X509_CRL) *crls,
+                      STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err)
+{
+    int i, crl_score, best_score = *pscore;
+    unsigned int reasons, best_reasons = 0;
+    X509 *x = ctx->current_cert;
+    X509_CRL *crl, *best_crl = NULL;
+    X509 *crl_issuer = NULL, *best_crl_issuer = NULL;
+
+    for (i = 0; i < sk_X509_CRL_num(crls); i++) {
+        crl = sk_X509_CRL_value(crls, i);
+        reasons = *preasons;
+        crl_score = get_crl_score(ctx, &crl_issuer, &reasons, crl, x,
+                                  crldp_names, vfy_cb_err);
+        if (*vfy_cb_err != X509_V_OK)
+            return 0;
+        if (crl_score < best_score || crl_score == 0)
+            continue;''',
+    "CVE-2026-121482 get_crl_sk propagate crldp_names and error abort"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
+                         unsigned int *preasons, X509_CRL *crl, X509 *x)
+{
+
+    int crl_score = 0;''',
+    '''static int get_crl_score(X509_STORE_CTX *ctx, X509 **pissuer,
+                         unsigned int *preasons, X509_CRL *crl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names, int *vfy_cb_err)
+{
+
+    int crl_score = 0;''',
+    "CVE-2026-121482 get_crl_score signature"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''    if (crl_crldp_check(x, crl, crl_score, &crl_reasons)) {''',
+    '''    if (crl_crldp_check(x, crl, crl_score, &crl_reasons,
+                        crldp_names, vfy_cb_err)) {''',
+    "CVE-2026-121482 get_crl_score pass crldp_names"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''/*-
+ * Check for match between two dist point names: three separate cases.
+ * 1. Both are relative names and compare X509_NAME types.
+ * 2. One full, one relative. Compare X509_NAME to GENERAL_NAMES.
+ * 3. Both are full names and compare two GENERAL_NAMES.
+ * 4. One is NULL: automatic match.
+ */
+
+static int idp_check_dp(DIST_POINT_NAME *a, DIST_POINT_NAME *b)
+{
+    X509_NAME *nm = NULL;
+    GENERAL_NAMES *gens = NULL;
+    GENERAL_NAME *gena, *genb;
+    int i, j;
+    if (!a || !b)
+        return 1;
+    if (a->type == 1) {
+        if (!a->dpname)
+            return 0;
+        /* Case 1: two X509_NAME */
+        if (b->type == 1) {
+            if (!b->dpname)
+                return 0;
+            if (!X509_NAME_cmp(a->dpname, b->dpname))
+                return 1;
+            else
+                return 0;
+        }
+        /* Case 2: set name and GENERAL_NAMES appropriately */
+        nm = a->dpname;
+        gens = b->name.fullname;
+    } else if (b->type == 1) {''',
+    '''/*
+ * ALSYUNDAWY-CVE-2026-35189 / ALSYUNDAWY-CVE-2026-121482:
+ * Build the full X509_NAME for a nameRelativeToCRLIssuer distribution point
+ * without mutating dp->distpoint->dpname on the shared X509 certificate.
+ * Caller owns the returned X509_NAME.
+ */
+static X509_NAME *crldp_full_name(X509 *x, const DIST_POINT *dp)
+{
+    X509_NAME *iname = NULL;
+    X509_NAME *dpname = NULL;
+    STACK_OF(X509_NAME_ENTRY) *frag;
+    X509_NAME_ENTRY *ne;
+    int i;
+
+    if (dp == NULL || dp->distpoint == NULL || dp->distpoint->type != 1)
+        return NULL;
+
+    for (i = 0; i < sk_GENERAL_NAME_num(dp->CRLissuer); i++) {
+        GENERAL_NAME *gen = sk_GENERAL_NAME_value(dp->CRLissuer, i);
+        if (gen->type == GEN_DIRNAME) {
+            iname = gen->d.directoryName;
+            break;
+        }
+    }
+    if (iname == NULL)
+        iname = X509_get_issuer_name(x);
+    if (iname == NULL)
+        return NULL;
+
+    frag = dp->distpoint->name.relativename;
+    if (sk_X509_NAME_ENTRY_num(frag) > 1024)
+        return NULL;
+
+    dpname = X509_NAME_dup(iname);
+    if (dpname == NULL)
+        return NULL;
+
+    for (i = 0; i < sk_X509_NAME_ENTRY_num(frag); i++) {
+        ne = sk_X509_NAME_ENTRY_value(frag, i);
+        if (!X509_NAME_add_entry(dpname, ne, -1, i ? 0 : 1)) {
+            X509_NAME_free(dpname);
+            return NULL;
+        }
+    }
+    if (i2d_X509_NAME(dpname, NULL) < 0) {
+        X509_NAME_free(dpname);
+        return NULL;
+    }
+    return dpname;
+}
+
+/*
+ * ALSYUNDAWY-CVE-2026-121482:
+ * Pre-build relative CRLDP full names once per certificate check so
+ * crl_crldp_check() avoids quadratic O(D * C) rebuilding across CRLs
+ * and enforces MAX_DP_NAMES bounds.
+ */
+static STACK_OF(X509_NAME) *get_crldp_full_names(X509 *cert, int *vfy_cb_err)
+{
+    int i;
+    int full_names = 0;
+    STACK_OF(X509_NAME) *crldp_names;
+
+    crldp_names = sk_X509_NAME_new_null();
+    if (crldp_names == NULL) {
+        *vfy_cb_err = X509_V_ERR_OUT_OF_MEM;
+        return NULL;
+    }
+
+    for (i = 0; i < sk_DIST_POINT_num(cert->crldp); i++) {
+        DIST_POINT *dp = sk_DIST_POINT_value(cert->crldp, i);
+        X509_NAME *dp_name = NULL;
+
+        if (dp->distpoint != NULL && dp->distpoint->type == 1) {
+            if (full_names >= MAX_DP_NAMES) {
+                X509err(X509_F_X509_VERIFY_CERT, X509_R_NAME_TOO_LONG);
+                *vfy_cb_err = X509_V_ERR_INVALID_EXTENSION;
+                goto err;
+            }
+            full_names++;
+            dp_name = crldp_full_name(cert, dp);
+            if (dp_name == NULL) {
+                *vfy_cb_err = X509_V_ERR_UNSPECIFIED;
+                goto err;
+            }
+        }
+
+        if (!sk_X509_NAME_push(crldp_names, dp_name)) {
+            X509_NAME_free(dp_name);
+            *vfy_cb_err = X509_V_ERR_OUT_OF_MEM;
+            goto err;
+        }
+    }
+    return crldp_names;
+
+ err:
+    sk_X509_NAME_pop_free(crldp_names, X509_NAME_free);
+    return NULL;
+}
+
+/*-
+ * Check for match between two dist point names: three separate cases.
+ * 1. Both are relative names and compare X509_NAME types.
+ * 2. One full, one relative. Compare X509_NAME to GENERAL_NAMES.
+ * 3. Both are full names and compare two GENERAL_NAMES.
+ * 4. One is NULL: automatic match.
+ */
+
+static int idp_check_dp(DIST_POINT_NAME *a, const X509_NAME *aname,
+                        DIST_POINT_NAME *b)
+{
+    const X509_NAME *nm = NULL;
+    GENERAL_NAMES *gens = NULL;
+    GENERAL_NAME *gena, *genb;
+    int i, j;
+    if (!a || !b)
+        return 1;
+    if (a->type == 1) {
+        if (!aname)
+            return 0;
+        /* Case 1: two X509_NAME */
+        if (b->type == 1) {
+            if (!b->dpname)
+                return 0;
+            if (!X509_NAME_cmp(aname, b->dpname))
+                return 1;
+            else
+                return 0;
+        }
+        /* Case 2: set name and GENERAL_NAMES appropriately */
+        nm = aname;
+        gens = b->name.fullname;
+    } else if (b->type == 1) {''',
+    "CVE-2026-121482 thread-safe CRLDP name builders and idp_check_dp"
+)
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
+                           unsigned int *preasons)
+{
+    int i;
+    if (crl->idp_flags & IDP_ONLYATTR)
+        return 0;
+    if (x->ex_flags & EXFLAG_CA) {
+        if (crl->idp_flags & IDP_ONLYUSER)
+            return 0;
+    } else {
+        if (crl->idp_flags & IDP_ONLYCA)
+            return 0;
+    }
+    *preasons = crl->idp_reasons;
+    for (i = 0; i < sk_DIST_POINT_num(x->crldp); i++) {
         DIST_POINT *dp = sk_DIST_POINT_value(x->crldp, i);
         if (crldp_check_crlissuer(dp, crl, crl_score)) {
-            if (!crl->idp || idp_check_dp(dp->distpoint, crl->idp->distpoint)) {''',
-    '''    for (i = 0; i < sk_DIST_POINT_num(x->crldp); i++) {
+            if (!crl->idp || idp_check_dp(dp->distpoint, crl->idp->distpoint)) {
+                *preasons &= dp->dp_reasons;
+                return 1;
+            }
+        }
+    }
+    if ((!crl->idp || !crl->idp->distpoint)
+        && (crl_score & CRL_SCORE_ISSUER_NAME))
+        return 1;
+    return 0;
+}''',
+    '''static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
+                           unsigned int *preasons,
+                           STACK_OF(X509_NAME) **crldp_names,
+                           int *vfy_cb_err)
+{
+    int i;
+    if (crl->idp_flags & IDP_ONLYATTR)
+        return 0;
+    if (x->ex_flags & EXFLAG_CA) {
+        if (crl->idp_flags & IDP_ONLYUSER)
+            return 0;
+    } else {
+        if (crl->idp_flags & IDP_ONLYCA)
+            return 0;
+    }
+    *preasons = crl->idp_reasons;
+    for (i = 0; i < sk_DIST_POINT_num(x->crldp); i++) {
+        DIST_POINT *dp = sk_DIST_POINT_value(x->crldp, i);
+        X509_NAME *dpname = NULL;
+        int match;
+
+        if (!crldp_check_crlissuer(dp, crl, crl_score))
+            continue;
+        if (crl->idp == NULL) {
+            match = 1;
+        } else {
+            /*
+             * ALSYUNDAWY-CVE-2026-35189 / ALSYUNDAWY-CVE-2026-121482:
+             * Lazily build and reuse per-verification relative CRLDP full
+             * names without mutating shared X509 certificate structures.
+             */
+            if (dp->distpoint != NULL && dp->distpoint->type == 1) {
+                if (*crldp_names == NULL) {
+                    *crldp_names = get_crldp_full_names(x, vfy_cb_err);
+                    if (*crldp_names == NULL)
+                        return 0;
+                }
+                dpname = sk_X509_NAME_value(*crldp_names, i);
+            }
+            match = idp_check_dp(dp->distpoint, dpname, crl->idp->distpoint);
+        }
+        if (match) {
+            *preasons &= dp->dp_reasons;
+            return 1;
+        }
+    }
+    if ((!crl->idp || !crl->idp->distpoint)
+        && (crl_score & CRL_SCORE_ISSUER_NAME))
+        return 1;
+    return 0;
+}''',
+    "CVE-2026-35189 / CVE-2026-121482 thread-safe crl_crldp_check",
+    alt_old='''static int crl_crldp_check(X509 *x, X509_CRL *crl, int crl_score,
+                           unsigned int *preasons)
+{
+    int i;
+    if (crl->idp_flags & IDP_ONLYATTR)
+        return 0;
+    if (x->ex_flags & EXFLAG_CA) {
+        if (crl->idp_flags & IDP_ONLYUSER)
+            return 0;
+    } else {
+        if (crl->idp_flags & IDP_ONLYCA)
+            return 0;
+    }
+    *preasons = crl->idp_reasons;
+    for (i = 0; i < sk_DIST_POINT_num(x->crldp); i++) {
         DIST_POINT *dp = sk_DIST_POINT_value(x->crldp, i);
         if (crldp_check_crlissuer(dp, crl, crl_score)) {
             /*
@@ -1372,9 +1842,96 @@ replace_once(
                 DIST_POINT_set_dpname(dp->distpoint, iname);
             }
 
-            if (!crl->idp || idp_check_dp(dp->distpoint, crl->idp->distpoint)) {''',
-    "CVE-2026-35189 On-demand CRLDP name computation during verification"
+            if (!crl->idp || idp_check_dp(dp->distpoint, crl->idp->distpoint)) {
+                *preasons &= dp->dp_reasons;
+                return 1;
+            }
+        }
+    }
+    if ((!crl->idp || !crl->idp->distpoint)
+        && (crl_score & CRL_SCORE_ISSUER_NAME))
+        return 1;
+    return 0;
+}'''
 )
+
+replace_once(
+    "crypto/x509/x509_vfy.c",
+    '''static int get_crl_delta(X509_STORE_CTX *ctx,
+                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x)
+{
+    int ok;
+    X509 *issuer = NULL;
+    int crl_score = 0;
+    unsigned int reasons;
+    X509_CRL *crl = NULL, *dcrl = NULL;
+    STACK_OF(X509_CRL) *skcrl;
+    X509_NAME *nm = X509_get_issuer_name(x);
+    reasons = ctx->current_reasons;
+    ok = get_crl_sk(ctx, &crl, &dcrl,
+                    &issuer, &crl_score, &reasons, ctx->crls);
+
+    if (ok)
+        goto done;
+
+    /* Lookup CRLs from store */
+
+    skcrl = ctx->lookup_crls(ctx, nm);
+
+    /* If no CRLs found and a near match from get_crl_sk use that */
+    if (!skcrl && crl)
+        goto done;
+
+    get_crl_sk(ctx, &crl, &dcrl, &issuer, &crl_score, &reasons, skcrl);
+
+    sk_X509_CRL_pop_free(skcrl, X509_CRL_free);
+
+ done:
+
+    /* If we got any kind of CRL use it and return success */''',
+    '''static int get_crl_delta(X509_STORE_CTX *ctx,
+                         X509_CRL **pcrl, X509_CRL **pdcrl, X509 *x,
+                         STACK_OF(X509_NAME) **crldp_names,
+                         int *vfy_cb_err)
+{
+    int ok;
+    X509 *issuer = NULL;
+    int crl_score = 0;
+    unsigned int reasons;
+    X509_CRL *crl = NULL, *dcrl = NULL;
+    STACK_OF(X509_CRL) *skcrl = NULL;
+    X509_NAME *nm = X509_get_issuer_name(x);
+    reasons = ctx->current_reasons;
+    ok = get_crl_sk(ctx, &crl, &dcrl,
+                    &issuer, &crl_score, &reasons, ctx->crls,
+                    crldp_names, vfy_cb_err);
+
+    if (ok || *vfy_cb_err != X509_V_OK)
+        goto done;
+
+    /* Lookup CRLs from store */
+
+    skcrl = ctx->lookup_crls(ctx, nm);
+
+    /* If no CRLs found and a near match from get_crl_sk use that */
+    if (!skcrl && crl)
+        goto done;
+
+    get_crl_sk(ctx, &crl, &dcrl, &issuer, &crl_score, &reasons, skcrl,
+               crldp_names, vfy_cb_err);
+
+ done:
+    sk_X509_CRL_pop_free(skcrl, X509_CRL_free);
+    if (*vfy_cb_err != X509_V_OK) {
+        X509_CRL_free(crl);
+        X509_CRL_free(dcrl);
+        crl = dcrl = NULL;
+    }
+
+    /* If we got any kind of CRL use it and return success */''',
+    "CVE-2026-121482 get_crl_delta propagate crldp_names and cleanup"
+)
+
 
 replace_once(
     "crypto/x509v3/v3_crld.c",
@@ -1451,6 +2008,672 @@ replace_once(
     "CVE-2026-54872 Generic EC scalar multiplication constant-time padding"
 )
 
+# CVE-2026-107493: crypto/pem/pem_info.c (Use-After-Free appending to non-NULL stack)
+replace_once(
+    "crypto/pem/pem_info.c",
+    '''    long len, error = 0;
+    int ok = 0;
+    STACK_OF(X509_INFO) *ret = NULL;
+    unsigned int i, raw, ptype;
+    d2i_of_void *d2i = 0;
+
+    if (sk == NULL) {
+        if ((ret = sk_X509_INFO_new_null()) == NULL) {
+            PEMerr(PEM_F_PEM_X509_INFO_READ_BIO, ERR_R_MALLOC_FAILURE);
+            goto err;
+        }
+    } else
+        ret = sk;''',
+    '''    long len, error = 0;
+    int ok = 0, preserve_cnt = 0;
+    STACK_OF(X509_INFO) *ret = NULL;
+    unsigned int i, raw, ptype;
+    d2i_of_void *d2i = 0;
+
+    if (sk == NULL) {
+        if ((ret = sk_X509_INFO_new_null()) == NULL) {
+            PEMerr(PEM_F_PEM_X509_INFO_READ_BIO, ERR_R_MALLOC_FAILURE);
+            goto err;
+        }
+    } else {
+        ret = sk;
+        /*
+         * ALSYUNDAWY-CVE-2026-107493:
+         * Record pre-existing caller-owned stack length so error cleanup
+         * only frees and pops entries appended during this call.
+         */
+        preserve_cnt = sk_X509_INFO_num(sk);
+        if (preserve_cnt < 0)
+            preserve_cnt = 0;
+    }''',
+    "CVE-2026-107493 PEM_X509_INFO_read_bio preserve caller stack length"
+)
+
+replace_once(
+    "crypto/pem/pem_info.c",
+    '''    if (!ok) {
+        for (i = 0; ((int)i) < sk_X509_INFO_num(ret); i++) {
+            xi = sk_X509_INFO_value(ret, i);
+            X509_INFO_free(xi);
+        }
+        if (ret != sk)
+            sk_X509_INFO_free(ret);
+        ret = NULL;
+    }''',
+    '''    if (!ok) {
+        /*
+         * ALSYUNDAWY-CVE-2026-107493:
+         * Pop and free only entries appended during this invocation, leaving
+         * any caller-supplied stack entries untouched.
+         */
+        while (ret != NULL && sk_X509_INFO_num(ret) > preserve_cnt)
+            X509_INFO_free(sk_X509_INFO_pop(ret));
+        if (ret != sk)
+            sk_X509_INFO_free(ret);
+        ret = NULL;
+    }''',
+    "CVE-2026-107493 PEM_X509_INFO_read_bio cleanup only newly appended entries"
+)
+
+# CVE-2026-107496: crypto/ec/ec_key.c (Infinite loop on EC group order <= 1)
+replace_once(
+    "crypto/ec/ec_key.c",
+    '''    if (!EC_GROUP_get_order(eckey->group, order, ctx))
+        goto err;
+
+    do
+        if (!BN_rand_range(priv_key, order))
+            goto err;
+    while (BN_is_zero(priv_key)) ;''',
+    '''    if (!EC_GROUP_get_order(eckey->group, order, ctx))
+        goto err;
+
+    /*
+     * ALSYUNDAWY-CVE-2026-107496:
+     * Reject EC groups with order <= 1 before sampling a nonzero private key,
+     * preventing an infinite retry loop in BN_rand_range().
+     */
+    if (BN_cmp(order, BN_value_one()) <= 0) {
+        ECerr(EC_F_EC_KEY_GENERATE_KEY, EC_R_INVALID_GROUP_ORDER);
+        goto err;
+    }
+
+    do
+        if (!BN_rand_range(priv_key, order))
+            goto err;
+    while (BN_is_zero(priv_key)) ;''',
+    "CVE-2026-107496 EC_KEY_generate_key reject group order <= 1"
+)
+
+# Regression test: crypto/ec/ectest.c (CVE-2026-107496)
+replace_once(
+    "crypto/ec/ectest.c",
+    '''static const char rnd_seed[] =
+    "string to make the random number generator think it has entropy";''',
+    '''/*
+ * ALSYUNDAWY-CVE-2026-107496:
+ * Ensure EC_KEY_generate_key() rejects an EC group whose order is <= 1
+ * instead of entering an infinite loop.
+ */
+static void keygen_invalid_order_test(void)
+{
+    EC_GROUP *group = NULL;
+    EC_POINT *generator = NULL;
+    EC_KEY *key = NULL;
+    BIGNUM *order = NULL;
+    const EC_POINT *orig_gen;
+
+    fprintf(stdout, "testing EC_KEY_generate_key with order 1 ...");
+    fflush(stdout);
+
+    group = EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1);
+    if (group == NULL)
+        ABORT;
+    orig_gen = EC_GROUP_get0_generator(group);
+    if (orig_gen == NULL)
+        ABORT;
+    generator = EC_POINT_dup(orig_gen, group);
+    if (generator == NULL)
+        ABORT;
+    order = BN_new();
+    if (order == NULL || !BN_one(order))
+        ABORT;
+    if (!EC_GROUP_set_generator(group, generator, order, BN_value_one()))
+        ABORT;
+    key = EC_KEY_new();
+    if (key == NULL || !EC_KEY_set_group(key, group))
+        ABORT;
+
+    if (EC_KEY_generate_key(key) != 0)
+        ABORT;
+    if (ERR_GET_REASON(ERR_peek_last_error()) != EC_R_INVALID_GROUP_ORDER)
+        ABORT;
+    ERR_clear_error();
+
+    BN_free(order);
+    EC_KEY_free(key);
+    EC_POINT_free(generator);
+    EC_GROUP_free(group);
+    fprintf(stdout, " ok\\n");
+}
+
+static const char rnd_seed[] =
+    "string to make the random number generator think it has entropy";''',
+    "CVE-2026-107496 ectest keygen_invalid_order_test definition"
+)
+
+replace_once(
+    "crypto/ec/ectest.c",
+    '''    /* test the internal curves */
+    internal_curve_test();
+
+# ifndef OPENSSL_NO_ENGINE''',
+    '''    /* test the internal curves */
+    internal_curve_test();
+    keygen_invalid_order_test();
+
+# ifndef OPENSSL_NO_ENGINE''',
+    "CVE-2026-107496 ectest keygen_invalid_order_test invocation"
+)
+
+# Regression tests: crypto/x509/verify_extra_test.c (CVE-2026-107493, CVE-2026-35189/121482)
+replace_once(
+    "crypto/x509/verify_extra_test.c",
+    '''#include <stdio.h>
+#include <openssl/crypto.h>
+#include <openssl/bio.h>
+#include <openssl/x509.h>
+#include <openssl/pem.h>
+#include <openssl/err.h>''',
+    '''#include <stdio.h>
+#include <string.h>
+#include <openssl/crypto.h>
+#include <openssl/bio.h>
+#include <openssl/bn.h>
+#include <openssl/evp.h>
+#ifndef OPENSSL_NO_RSA
+# include <openssl/rsa.h>
+#endif
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+#include <openssl/pem.h>
+#include <openssl/err.h>''',
+    "verify_extra_test headers for CVE-2026-107493 and CVE-2026-121482 tests"
+)
+
+replace_once(
+    "crypto/x509/verify_extra_test.c",
+    '''    X509_STORE_free(store);
+    if (ret != 1)
+        ERR_print_errors_fp(stderr);
+    return ret;
+}
+
+int main(void)''',
+    '''    X509_STORE_free(store);
+    if (ret != 1)
+        ERR_print_errors_fp(stderr);
+    return ret;
+}
+
+static int x509_ex_idx = -1;
+static int tagged_freed = 0;
+
+static void tagged_free_cb(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                           int idx, long argl, void *argp)
+{
+    (void)parent;
+    (void)ad;
+    (void)idx;
+    (void)argl;
+    if (ptr != NULL && argp != NULL)
+        (*(int *)argp)++;
+}
+
+static BIO *build_append_pem_bio(int mode)
+{
+    static const char malformed[] = "-----BEGIN CERTIFICATE-----\\n"
+                                    "MAA=\\n"
+                                    "-----END CERTIFICATE-----\\n";
+    BIO *mem = NULL;
+    BIO *in = NULL;
+    char buf[4096];
+    int n;
+
+    mem = BIO_new(BIO_s_mem());
+    if (mem == NULL)
+        return NULL;
+    if (mode != 0) {
+        in = BIO_new_file("certs/roots.pem", "r");
+        if (in == NULL)
+            goto err;
+        while ((n = BIO_read(in, buf, sizeof(buf))) > 0) {
+            if (BIO_write(mem, buf, n) != n)
+                goto err;
+        }
+        BIO_free(in);
+        in = NULL;
+    }
+    if (mode != 2 && BIO_puts(mem, malformed) <= 0)
+        goto err;
+    return mem;
+
+ err:
+    BIO_free(in);
+    BIO_free(mem);
+    return NULL;
+}
+
+/*
+ * ALSYUNDAWY-CVE-2026-107493:
+ * Verify PEM_X509_INFO_read_bio() preserves caller-supplied stack entries
+ * and pops/frees only newly added entries when appending fails.
+ */
+static int test_pem_x509_info_read_bio_append(void)
+{
+    int mode;
+
+    if (x509_ex_idx < 0) {
+        x509_ex_idx = X509_get_ex_new_index(0, &tagged_freed, NULL, NULL,
+                                            tagged_free_cb);
+        if (x509_ex_idx < 0)
+            return 0;
+    }
+
+    for (mode = 0; mode < 3; mode++) {
+        BIO *in = NULL;
+        BIO *mem = NULL;
+        STACK_OF(X509_INFO) *sk = NULL;
+        STACK_OF(X509_INFO) *ret = NULL;
+        X509 *held = NULL;
+        int i, n0, tagged = 0, ok = 0;
+
+        tagged_freed = 0;
+        in = BIO_new_file("certs/roots.pem", "r");
+        if (in == NULL)
+            goto case_err;
+        sk = PEM_X509_INFO_read_bio(in, NULL, NULL, "");
+        if (sk == NULL)
+            goto case_err;
+        n0 = sk_X509_INFO_num(sk);
+        if (n0 <= 0)
+            goto case_err;
+
+        for (i = 0; i < n0; i++) {
+            X509_INFO *it = sk_X509_INFO_value(sk, i);
+            if (it->x509 != NULL) {
+                held = it->x509;
+                CRYPTO_add(&held->references, 1, CRYPTO_LOCK_X509);
+                if (!X509_set_ex_data(held, x509_ex_idx, held))
+                    goto case_err;
+                tagged = 1;
+                break;
+            }
+        }
+        if (!tagged)
+            goto case_err;
+
+        mem = build_append_pem_bio(mode);
+        if (mem == NULL)
+            goto case_err;
+
+        ret = PEM_X509_INFO_read_bio(mem, sk, NULL, "");
+        if (mode == 2) {
+            if (ret != sk || sk_X509_INFO_num(sk) != 2 * n0)
+                goto case_err;
+        } else {
+            if (ret != NULL || sk_X509_INFO_num(sk) != n0)
+                goto case_err;
+            ERR_clear_error();
+        }
+
+        X509_free(held);
+        held = NULL;
+        if (tagged_freed != 0)
+            goto case_err;
+
+        sk_X509_INFO_pop_free(sk, X509_INFO_free);
+        sk = NULL;
+        if (tagged_freed != 1)
+            goto case_err;
+        ok = 1;
+
+     case_err:
+        X509_free(held);
+        sk_X509_INFO_pop_free(sk, X509_INFO_free);
+        BIO_free(in);
+        BIO_free(mem);
+        if (!ok)
+            return 0;
+    }
+
+    return 1;
+}
+
+#ifndef OPENSSL_NO_RSA
+static X509_NAME *make_simple_name(const char *cn)
+{
+    X509_NAME *nm = X509_NAME_new();
+    if (nm == NULL)
+        return NULL;
+    if (!X509_NAME_add_entry_by_txt(nm, "CN", MBSTRING_ASC,
+                                    (const unsigned char *)cn, -1, -1, 0)) {
+        X509_NAME_free(nm);
+        return NULL;
+    }
+    return nm;
+}
+
+static DIST_POINT *make_relative_dp(const char *frag_cn)
+{
+    DIST_POINT *dp = DIST_POINT_new();
+    X509_NAME_ENTRY *ne = NULL;
+
+    if (dp == NULL)
+        return NULL;
+    dp->distpoint = DIST_POINT_NAME_new();
+    if (dp->distpoint == NULL)
+        goto err;
+    dp->distpoint->type = 1;
+    dp->distpoint->name.relativename = sk_X509_NAME_ENTRY_new_null();
+    if (dp->distpoint->name.relativename == NULL)
+        goto err;
+    ne = X509_NAME_ENTRY_create_by_txt(NULL, "OU", MBSTRING_ASC,
+                                       (const unsigned char *)frag_cn, -1);
+    if (ne == NULL)
+        goto err;
+    if (!sk_X509_NAME_ENTRY_push(dp->distpoint->name.relativename, ne)) {
+        X509_NAME_ENTRY_free(ne);
+        goto err;
+    }
+    return dp;
+
+ err:
+    DIST_POINT_free(dp);
+    return NULL;
+}
+
+static X509 *reencode_x509(X509 *in)
+{
+    unsigned char *der = NULL;
+    const unsigned char *p;
+    X509 *out = NULL;
+    int len = i2d_X509(in, &der);
+    if (len <= 0)
+        return NULL;
+    p = der;
+    out = d2i_X509(NULL, &p, len);
+    OPENSSL_free(der);
+    return out;
+}
+
+static X509_CRL *make_crl_with_idp(X509_NAME *issuer, EVP_PKEY *pkey,
+                                   const char *rel_ou, long crl_num)
+{
+    X509_CRL *crl = NULL, *dec = NULL;
+    ISSUING_DIST_POINT *idp = NULL;
+    ASN1_INTEGER *num = NULL;
+    ASN1_TIME *tm = NULL;
+    X509_NAME_ENTRY *ne = NULL;
+    unsigned char *der = NULL;
+    const unsigned char *p;
+    int len;
+
+    crl = X509_CRL_new();
+    if (crl == NULL || !X509_CRL_set_version(crl, 1))
+        goto err;
+    if (!X509_CRL_set_issuer_name(crl, issuer))
+        goto err;
+    tm = X509_gmtime_adj(NULL, -60);
+    if (tm == NULL || !X509_CRL_set_lastUpdate(crl, tm))
+        goto err;
+    ASN1_TIME_free(tm);
+    tm = X509_gmtime_adj(NULL, 3600);
+    if (tm == NULL || !X509_CRL_set_nextUpdate(crl, tm))
+        goto err;
+    ASN1_TIME_free(tm);
+    tm = NULL;
+
+    num = ASN1_INTEGER_new();
+    if (num == NULL || !ASN1_INTEGER_set(num, crl_num))
+        goto err;
+    if (!X509_CRL_add1_ext_i2d(crl, NID_crl_number, num, 0, 0))
+        goto err;
+
+    idp = ISSUING_DIST_POINT_new();
+    if (idp == NULL || (idp->distpoint = DIST_POINT_NAME_new()) == NULL)
+        goto err;
+    idp->distpoint->type = 1;
+    idp->distpoint->name.relativename = sk_X509_NAME_ENTRY_new_null();
+    if (idp->distpoint->name.relativename == NULL)
+        goto err;
+    ne = X509_NAME_ENTRY_create_by_txt(NULL, "OU", MBSTRING_ASC,
+                                       (const unsigned char *)rel_ou, -1);
+    if (ne == NULL)
+        goto err;
+    if (!sk_X509_NAME_ENTRY_push(idp->distpoint->name.relativename, ne)) {
+        X509_NAME_ENTRY_free(ne);
+        goto err;
+    }
+    if (!X509_CRL_add1_ext_i2d(crl, NID_issuing_distribution_point, idp, 1, 0))
+        goto err;
+
+    if (X509_CRL_sign(crl, pkey, EVP_sha256()) <= 0)
+        goto err;
+    len = i2d_X509_CRL(crl, &der);
+    if (len <= 0)
+        goto err;
+    p = der;
+    dec = d2i_X509_CRL(NULL, &p, len);
+
+ err:
+    OPENSSL_free(der);
+    ISSUING_DIST_POINT_free(idp);
+    ASN1_INTEGER_free(num);
+    ASN1_TIME_free(tm);
+    X509_CRL_free(crl);
+    return dec;
+}
+
+static X509 *make_leaf_with_rel_dps(X509_NAME *issuer, X509_NAME *subj,
+                                    EVP_PKEY *pkey, EVP_PKEY *ca_pkey,
+                                    int count, const char *match_ou)
+{
+    X509 *leaf = NULL, *dec = NULL;
+    STACK_OF(DIST_POINT) *crldp = NULL;
+    int i;
+
+    leaf = X509_new();
+    if (leaf == NULL || !X509_set_version(leaf, 2))
+        goto err;
+    if (!ASN1_INTEGER_set(X509_get_serialNumber(leaf), 42))
+        goto err;
+    if (!X509_set_issuer_name(leaf, issuer)
+        || !X509_set_subject_name(leaf, subj))
+        goto err;
+    if (X509_gmtime_adj(X509_get_notBefore(leaf), -60) == NULL
+        || X509_gmtime_adj(X509_get_notAfter(leaf), 3600) == NULL)
+        goto err;
+    if (!X509_set_pubkey(leaf, pkey))
+        goto err;
+
+    crldp = sk_DIST_POINT_new_null();
+    if (crldp == NULL)
+        goto err;
+    for (i = 0; i < count; i++) {
+        char buf[32];
+        DIST_POINT *dp;
+        if (i == count - 1 && match_ou != NULL) {
+            dp = make_relative_dp(match_ou);
+        } else {
+            BIO_snprintf(buf, sizeof(buf), "DP-%d", i);
+            dp = make_relative_dp(buf);
+        }
+        if (dp == NULL || !sk_DIST_POINT_push(crldp, dp)) {
+            DIST_POINT_free(dp);
+            goto err;
+        }
+    }
+    if (!X509_add1_ext_i2d(leaf, NID_crl_distribution_points, crldp, 0, 0))
+        goto err;
+    if (X509_sign(leaf, ca_pkey, EVP_sha256()) <= 0)
+        goto err;
+
+    dec = reencode_x509(leaf);
+
+ err:
+    sk_DIST_POINT_pop_free(crldp, DIST_POINT_free);
+    X509_free(leaf);
+    return dec;
+}
+
+/*
+ * ALSYUNDAWY-CVE-2026-35189 / ALSYUNDAWY-CVE-2026-121482:
+ * Verify relative CRLDPs match CRLs without mutating X509->crldp->dpname
+ * and reject certificates exceeding MAX_DP_NAMES (16) relative DPs.
+ */
+static int test_crl_crldp_relative_names(void)
+{
+    int ret = 0, i;
+    BIGNUM *e = NULL;
+    RSA *rsa = NULL;
+    EVP_PKEY *pkey = NULL;
+    X509_NAME *ca_name = NULL, *leaf_name = NULL;
+    X509 *ca_raw = NULL, *ca = NULL, *leaf_ok = NULL, *leaf_many = NULL;
+    BASIC_CONSTRAINTS *bc = NULL;
+    X509_CRL *crl_other = NULL, *crl_match = NULL;
+    X509_STORE *store = NULL;
+    X509_STORE_CTX *ctx = NULL;
+
+    e = BN_new();
+    rsa = RSA_new();
+    pkey = EVP_PKEY_new();
+    if (e == NULL || rsa == NULL || pkey == NULL || !BN_set_word(e, RSA_F4))
+        goto err;
+    if (!RSA_generate_key_ex(rsa, 2048, e, NULL))
+        goto err;
+    if (!EVP_PKEY_assign_RSA(pkey, rsa))
+        goto err;
+    rsa = NULL;
+
+    ca_name = make_simple_name("Test Relative CRLDP CA");
+    leaf_name = make_simple_name("Test Relative CRLDP Leaf");
+    if (ca_name == NULL || leaf_name == NULL)
+        goto err;
+
+    ca_raw = X509_new();
+    bc = BASIC_CONSTRAINTS_new();
+    if (ca_raw == NULL || bc == NULL || !X509_set_version(ca_raw, 2))
+        goto err;
+    bc->ca = 1;
+    if (!ASN1_INTEGER_set(X509_get_serialNumber(ca_raw), 1)
+        || !X509_set_issuer_name(ca_raw, ca_name)
+        || !X509_set_subject_name(ca_raw, ca_name)
+        || X509_gmtime_adj(X509_get_notBefore(ca_raw), -60) == NULL
+        || X509_gmtime_adj(X509_get_notAfter(ca_raw), 3600) == NULL
+        || !X509_set_pubkey(ca_raw, pkey)
+        || !X509_add1_ext_i2d(ca_raw, NID_basic_constraints, bc, 1, 0)
+        || X509_sign(ca_raw, pkey, EVP_sha256()) <= 0)
+        goto err;
+    ca = reencode_x509(ca_raw);
+    if (ca == NULL)
+        goto err;
+
+    crl_other = make_crl_with_idp(ca_name, pkey, "MismatchOU", 1);
+    crl_match = make_crl_with_idp(ca_name, pkey, "MatchOU", 2);
+    leaf_ok = make_leaf_with_rel_dps(ca_name, leaf_name, pkey, pkey,
+                                     3, "MatchOU");
+    leaf_many = make_leaf_with_rel_dps(ca_name, leaf_name, pkey, pkey,
+                                       17, "MatchOU");
+    if (crl_other == NULL || crl_match == NULL
+        || leaf_ok == NULL || leaf_many == NULL)
+        goto err;
+
+    store = X509_STORE_new();
+    if (store == NULL
+        || !X509_STORE_add_cert(store, ca)
+        || !X509_STORE_add_crl(store, crl_other)
+        || !X509_STORE_add_crl(store, crl_match))
+        goto err;
+    X509_STORE_set_flags(store, X509_V_FLAG_CRL_CHECK);
+
+    ctx = X509_STORE_CTX_new();
+    if (ctx == NULL || !X509_STORE_CTX_init(ctx, store, leaf_ok, NULL))
+        goto err;
+    if (X509_verify_cert(ctx) != 1)
+        goto err;
+    for (i = 0; i < sk_DIST_POINT_num(leaf_ok->crldp); i++) {
+        DIST_POINT *dp = sk_DIST_POINT_value(leaf_ok->crldp, i);
+        if (dp->distpoint != NULL && dp->distpoint->dpname != NULL)
+            goto err;
+    }
+    X509_STORE_CTX_free(ctx);
+    ctx = NULL;
+
+    ctx = X509_STORE_CTX_new();
+    if (ctx == NULL || !X509_STORE_CTX_init(ctx, store, leaf_many, NULL))
+        goto err;
+    if (X509_verify_cert(ctx) != 0)
+        goto err;
+    if (X509_STORE_CTX_get_error(ctx) != X509_V_ERR_INVALID_EXTENSION)
+        goto err;
+    ERR_clear_error();
+
+    ret = 1;
+
+ err:
+    X509_STORE_CTX_free(ctx);
+    X509_STORE_free(store);
+    X509_CRL_free(crl_other);
+    X509_CRL_free(crl_match);
+    X509_free(leaf_ok);
+    X509_free(leaf_many);
+    X509_free(ca);
+    X509_free(ca_raw);
+    BASIC_CONSTRAINTS_free(bc);
+    X509_NAME_free(ca_name);
+    X509_NAME_free(leaf_name);
+    EVP_PKEY_free(pkey);
+    RSA_free(rsa);
+    BN_free(e);
+    return ret;
+}
+#else
+static int test_crl_crldp_relative_names(void)
+{
+    return 1;
+}
+#endif
+
+int main(void)''',
+    "verify_extra_test regression tests for CVE-2026-107493 and CVE-2026-121482"
+)
+
+replace_once(
+    "crypto/x509/verify_extra_test.c",
+    '''    if (!test_alt_chains_cert_forgery()) {
+        fprintf(stderr, "Test alt chains cert forgery failed\\n");
+        return 1;
+    }
+
+    EVP_cleanup();''',
+    '''    if (!test_alt_chains_cert_forgery()) {
+        fprintf(stderr, "Test alt chains cert forgery failed\\n");
+        return 1;
+    }
+    if (!test_pem_x509_info_read_bio_append()) {
+        fprintf(stderr, "Test PEM_X509_INFO_read_bio append failed\\n");
+        return 1;
+    }
+    if (!test_crl_crldp_relative_names()) {
+        fprintf(stderr, "Test relative CRLDP verification failed\\n");
+        return 1;
+    }
+
+    EVP_cleanup();''',
+    "verify_extra_test invoke CVE-2026-107493 and CVE-2026-121482 tests"
+)
+
 print("[OK]   Semua patch source berhasil diproses.")
 PY_PATCH
 
@@ -1467,7 +2690,7 @@ from pathlib import Path
 import sys
 
 doc_path = Path(sys.argv[1])
-doc = r"""# DOCNOTE - OpenSSL 1.0.2zr Unofficial Security Hardening Patch
+doc = r"""# DOCNOTE - OpenSSL 1.0.2zt Unofficial Security Hardening Patch
 
 ## Author & Release Metadata
 
@@ -1476,8 +2699,8 @@ doc = r"""# DOCNOTE - OpenSSL 1.0.2zr Unofficial Security Hardening Patch
 - **Website**: <https://www.alsyundawy.com>
 - **GitHub**: <https://github.com/alsyundawy>
 - **Location**: DKI Jakarta, Indonesia
-- **Base Version**: `1.0.2zr`
-- **Release Version**: `1.0.2zr-u20260825-rev4`
+- **Base Version**: `1.0.2zt`
+- **Release Version**: `1.0.2zt-u20261201-rev1`
 - **Release Date**: 2026-09-23
 - **Trust Anchor GPG Key**: `158D99DF8D57040AA8E0EDA58F353DF9007A2BB4`
 
@@ -1496,7 +2719,7 @@ doc = r"""# DOCNOTE - OpenSSL 1.0.2zr Unofficial Security Hardening Patch
 - [1. Dual Implementation Architecture: Direct Build vs. In-Tree Patch Engine](#1-dual-implementation-architecture-direct-build-vs-in-tree-patch-engine)
   - [1.1 Workflow A: Direct Compilation from this Pre-Hardened Tree (Recommended)](#11-workflow-a-direct-compilation-from-this-pre-hardened-tree-recommended)
   - [1.2 Workflow B: In-Tree Patching on Official Upstream OpenSSL 1.0.2 Source](#12-workflow-b-in-tree-patching-on-official-upstream-openssl-102-source)
-  - [1.3 The 8-Phase Patch Engine Architecture (`patch-openssl-1.0.2u-to-1.0.2zr.sh`)](#13-the-8-phase-patch-engine-architecture-patch-openssl-102u-to-102zrsh)
+  - [1.3 The 8-Phase Patch Engine Architecture (`patch-openssl-1.0.2u-to-1.0.2zt.sh`)](#13-the-8-phase-patch-engine-architecture-patch-openssl-102u-to-102zrsh)
   - [1.4 Disaster Recovery & Atomic Rollback Protocol](#14-disaster-recovery--atomic-rollback-protocol)
 - [2. Complete OpenSSL 1.0.2 Vulnerability Inventory (2020–2026)](#2-complete-openssl-102-vulnerability-inventory-20202026)
 - [3. Deep Technical Vulnerability Analysis & Hardening Details](#3-deep-technical-vulnerability-analysis--hardening-details)
@@ -1526,7 +2749,7 @@ This technical architecture note operates alongside three companion specificatio
 | Document | File Path | Purpose & Scope |
 | :--- | :--- | :--- |
 | **Main Gateway** | [`README.md`](README.md) | High-level project manual, dual implementation workflows, visual overview, and quickstart |
-| **Technical Specs** | [`DOCNOTE.md`](DOCNOTE.md) | Architectural deep dive, 37-CVE audit (2020–2026), 8-phase engine mechanics, and disaster recovery |
+| **Technical Specs** | [`DOCNOTE.md`](DOCNOTE.md) | Architectural deep dive, 42-CVE audit (2020–2026), 8-phase engine mechanics, and disaster recovery |
 | **Release Changelog** | [`CHANGELOG.md`](CHANGELOG.md) | Granular revision history (`rev1`–`rev4`), CI/CD hardening, and Keep a Changelog entries |
 | **Security Policy** | [`SECURITY.md`](SECURITY.md) | Supported branch versions, responsible disclosure SLA, and core security invariants |
 
@@ -1534,14 +2757,14 @@ This technical architecture note operates alongside three companion specificatio
 
 ## Status & Operational Scope
 
-This repository is an **unofficial OpenSSL 1.0.2zr hardening distribution**.
+This repository is an **unofficial OpenSSL 1.0.2zt hardening distribution**.
 
-Upstream public OpenSSL 1.0.2 reached End-of-Life (EOL) on December 31, 2019. Subsequent maintenance releases (1.0.2v through 1.0.2zr) are commercially restricted Extended Support versions maintained by the OpenSSL Project for enterprise contracts. This community project provides independent, clean-room source-level security patches backported to open source trees, ensuring legacy systems can mitigate documented vulnerabilities without commercial licensing barriers.
+Upstream public OpenSSL 1.0.2 reached End-of-Life (EOL) on December 31, 2019. Subsequent maintenance releases (1.0.2v through 1.0.2zt) are commercially restricted Extended Support versions maintained by the OpenSSL Project for enterprise contracts. This community project provides independent, clean-room source-level security patches backported to open source trees, ensuring legacy systems can mitigate documented vulnerabilities without commercial licensing barriers.
 
 Expected runtime version string after patching:
 
 ```text
-OpenSSL 1.0.2zr-alsyundawy-u20260825  25 Aug 2026
+OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026
 ```
 
 > [!IMPORTANT]
@@ -1555,7 +2778,7 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                 OPENSSL 1.0.2zr IMPLEMENTATION PATHWAYS                     │
+│                 OPENSSL 1.0.2zt IMPLEMENTATION PATHWAYS                     │
 ├──────────────────────────────────────┬──────────────────────────────────────┤
 │  WORKFLOW A: DIRECT COMPILATION      │  WORKFLOW B: IN-TREE PATCHING        │
 │  (Pre-Hardened Git Repository)       │  (Clean Vanilla Upstream Tarball)    │
@@ -1571,7 +2794,7 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 ### 1.1. Workflow A: Direct Compilation from this Pre-Hardened Tree (Recommended)
 
 - **Architecture**:
-  In this repository, the source tree (`crypto/`, `ssl/`) has **already been fully patched** to `1.0.2zr-u20260825-rev4`. Every security boundary, wire-length memory allocation, and bounds check is natively present in the C source files.
+  In this repository, the source tree (`crypto/`, `ssl/`) has **already been fully patched** to `1.0.2zt-u20261201-rev1`. Every security boundary, wire-length memory allocation, and bounds check is natively present in the C source files.
 - **When to Use**:
   Recommended for developers, system administrators, and container builds where you simply require a modern, hardened OpenSSL 1.0.2 build ready to compile immediately.
 - **Execution Protocol**:
@@ -1603,7 +2826,7 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 ### 1.2. Workflow B: In-Tree Patching on Official Upstream OpenSSL 1.0.2 Source
 
 - **Architecture**:
-  For organizations with strict governance policies requiring verifiable provenance from an untouched upstream source archive (e.g., `openssl-1.0.2u.tar.gz` downloaded directly from `ftp.openssl.org` or distro mirrors), we provide the standalone patch automation engine: [`patch.sh`](patch.sh) and [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh).
+  For organizations with strict governance policies requiring verifiable provenance from an untouched upstream source archive (e.g., `openssl-1.0.2u.tar.gz` downloaded directly from `ftp.openssl.org` or distro mirrors), we provide the standalone patch automation engine: [`patch.sh`](patch.sh) and [`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh).
 - **When to Use**:
   Recommended for Debian package building (`.dsc`), Red Hat RPM `.spec` builds, Alpine APKBUILDs, Yocto/BitBake embedded layers, or air-gapped security audits.
 - **Execution Protocol**:
@@ -1615,8 +2838,8 @@ To eliminate operational ambiguity, this repository supports two distinct implem
 
   # 2. Copy the standalone patch engine into the root of the source directory
   curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch.sh
-  curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch-openssl-1.0.2u-to-1.0.2zr.sh
-  chmod +x patch.sh patch-openssl-1.0.2u-to-1.0.2zr.sh
+  curl -fsSL -O https://raw.githubusercontent.com/alsyundawy/openssl-1.0.2/main/patch-openssl-1.0.2u-to-1.0.2zt.sh
+  chmod +x patch.sh patch-openssl-1.0.2u-to-1.0.2zt.sh
 
   # 3. Execute dry-run verification (safe, read-only analysis)
   ./patch.sh --dry-run
@@ -1631,7 +2854,7 @@ To eliminate operational ambiguity, this repository supports two distinct implem
   make test
   ```
 
-### 1.3. The 8-Phase Patch Engine Architecture (`patch-openssl-1.0.2u-to-1.0.2zr.sh`)
+### 1.3. The 8-Phase Patch Engine Architecture (`patch-openssl-1.0.2u-to-1.0.2zt.sh`)
 
 The standalone engine executes across eight sequential, atomic phases:
 
@@ -1640,7 +2863,7 @@ The standalone engine executes across eight sequential, atomic phases:
 2. **Phase 2: Source Tree Authenticity & Legacy Version Check**:
    Verifies that the target directory is an authentic OpenSSL 1.0.2 source tree by parsing `crypto/opensslv.h` and checking the directory structure (`crypto/`, `ssl/`).
 3. **Phase 3: Disaster Recovery Non-Destructive Backup Snapshots**:
-   Before modifying any file, creates an atomic snapshot of all target files into `.openssl102zr-security-backup-YYYYMMDD-HHMMSS/`.
+   Before modifying any file, creates an atomic snapshot of all target files into `.openssl102zt-security-backup-YYYYMMDD-HHMMSS/`.
 4. **Phase 4: Idempotent AST/Source Patch Application (31 Mitigations)**:
    Applies AST-bounded patches to C files with strict idempotency guards (`ALSYUNDAWY-CVE-*`). Re-running skips already-patched files cleanly without duplicate blocks.
 5. **Phase 5: Post-Patch Pattern Audit & Security Marker Verification**:
@@ -1658,10 +2881,10 @@ If a build fails or if an environment must be restored to its pristine upstream 
 
 ```bash
 # Automated atomic rollback via patch engine
-./patch.sh --rollback .openssl102zr-security-backup-YYYYMMDD-HHMMSS
+./patch.sh --rollback .openssl102zt-security-backup-YYYYMMDD-HHMMSS
 
 # Manual atomic restoration
-cp -a .openssl102zr-security-backup-YYYYMMDD-HHMMSS/* .
+cp -a .openssl102zt-security-backup-YYYYMMDD-HHMMSS/* .
 ```
 
 ---
@@ -1709,6 +2932,9 @@ The following inventory lists all 37 vulnerabilities affecting OpenSSL 1.0.2 pub
 | **CVE-2026-7383**  | Low      | 2026-06-09     | 1.0.2zq               | Possible heap buffer overflow in ASN.1 multibyte string conversion (`crypto/asn1/a_mbstr.c`) |
 | **CVE-2026-9076**  | Low      | 2026-06-09     | 1.0.2zq               | Out-of-bounds read in CMS password-based decryption (`crypto/cms/cms_pwri.c`)                |
 | **CVE-2026-54874** | Low      | 2026-08-25     | 1.0.2zr               | Memory amplification DoS buffering DTLS records for future epoch (`ssl/d1_pkt.c`)            |
+| **CVE-2026-107493** | Low     | 2026-11-17     | 1.0.2zt               | Use-After-Free in `PEM_X509_INFO_read_bio()` on non-NULL stack (`crypto/pem/pem_info.c`)     |
+| **CVE-2026-107496** | Low     | 2026-11-10     | 1.0.2zt               | Infinite loop in `EC_KEY_generate_key()` on group order <= 1 (`crypto/ec/ec_key.c`)          |
+| **CVE-2026-121482** | Low*    | 2026-11-24     | 1.0.2zt hardening     | Thread-safe bounded relative CRLDP expansion (`crypto/x509/x509_vfy.c`)                     |
 
 ---
 
@@ -1854,14 +3080,14 @@ grep -n "OPENSSL_VERSION_TEXT" crypto/opensslv.h
 
 ### 5.2. Atomic Rollback Execution
 
-If you need to revert changes to the state before running `patch-openssl-1.0.2u-to-1.0.2zr.sh`:
+If you need to revert changes to the state before running `patch-openssl-1.0.2u-to-1.0.2zt.sh`:
 
 ```bash
 # Automated atomic rollback
-./patch-openssl-1.0.2u-to-1.0.2zr.sh --rollback .openssl102zr-security-backup-YYYYMMDD-HHMMSS
+./patch-openssl-1.0.2u-to-1.0.2zt.sh --rollback .openssl102zt-security-backup-YYYYMMDD-HHMMSS
 
 # Or manual restoration via POSIX copy
-cp -a .openssl102zr-security-backup-YYYYMMDD-HHMMSS/* .
+cp -a .openssl102zt-security-backup-YYYYMMDD-HHMMSS/* .
 ```
 
 ---
@@ -2002,12 +3228,28 @@ phase5_patch_verification() {
 
 	audit_present "CVE-2026-54872 Generic EC constant-time scalar padding" 'ALSYUNDAWY-CVE-2026-54872' "crypto/ec/ec_mult.c"
 
+	audit_present "CVE-2026-107493 PEM_X509_INFO_read_bio stack UAF guard" 'ALSYUNDAWY-CVE-2026-107493' "crypto/pem/pem_info.c"
+
+	audit_present "CVE-2026-107496 EC_KEY_generate_key order guard" 'ALSYUNDAWY-CVE-2026-107496' "crypto/ec/ec_key.c"
+
+	audit_present "CVE-2026-121482 Thread-safe relative CRLDP cap" 'ALSYUNDAWY-CVE-2026-121482' "crypto/x509/x509_vfy.c"
+
+	audit_present "Version hex 0x100022efL (1.0.2zt)" 'OPENSSL_VERSION_NUMBER  0x100022efL' "crypto/opensslv.h"
+
+	audit_present "Version banner 1.0.2zt" 'OpenSSL 1\.0\.2zt-alsyundawy-u20261201' "crypto/opensslv.h"
+
+	audit_present "Regression test CVE-2026-107496" 'ALSYUNDAWY-CVE-2026-107496' "crypto/ec/ectest.c"
+
+	audit_present "Regression test CVE-2026-107493" 'ALSYUNDAWY-CVE-2026-107493' "crypto/x509/verify_extra_test.c"
+
+	audit_present "Regression test CVE-2026-121482" 'ALSYUNDAWY-CVE-2026-121482' "crypto/x509/verify_extra_test.c"
+
 	if [[ ${fail_count} -ne 0 ]]; then
 		die "Audit pasca-patch menemukan ${fail_count} kegagalan. Cek output dan pulihkan dari: ${BACKUP_DIR}"
 	fi
 
 	log "Jumlah marker ALSYUNDAWY-CVE terverifikasi:"
-	grep -R "ALSYUNDAWY-CVE-" crypto/asn1 crypto/bio crypto/cms crypto/ec crypto/pkcs7 crypto/pkcs12 crypto/x509 crypto/x509v3 crypto/rsa ssl |
+	grep -R "ALSYUNDAWY-CVE-" crypto/asn1 crypto/bio crypto/cms crypto/ec crypto/pem crypto/pkcs7 crypto/pkcs12 crypto/x509 crypto/x509v3 crypto/rsa ssl |
 		wc -l |
 		awk '{print "[INFO] marker_count="$1}'
 
@@ -2028,14 +3270,12 @@ phase6_build() {
 	log "Menjalankan konfigurasi build dengan hardening flags..."
 	make clean || true
 
-	./config shared no-ssl2 no-ssl3 no-comp no-zlib no-weak-ssl-ciphers -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wformat -Wformat-security -DOPENSSL_NO_HEARTBEATS
+	KERNEL_BITS=64 env -u CPPFLAGS -u LDFLAGS ./config shared no-ssl2 no-ssl3 no-comp no-zlib no-weak-ssl-ciphers -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wformat -Wformat-security -DOPENSSL_NO_HEARTBEATS
 
-	make depend
+	env -u CPPFLAGS -u LDFLAGS make depend
 
-	local num_proc
-	num_proc="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
-	log "Memulai kompilasi paralel (-j${num_proc})..."
-	make -j"${num_proc}"
+	log "Memulai kompilasi serial (menghindari race ar libcrypto.a OpenSSL 1.0.2)..."
+	env -u CPPFLAGS -u LDFLAGS make
 
 	ok "Phase 6: Build berhasil tanpa error."
 }
@@ -2052,7 +3292,7 @@ phase7_test() {
 	fi
 
 	log "Menjalankan test suite resmi: make test"
-	make test
+	OPENSSL_CONF="${PWD}/apps/openssl.cnf" make test
 	ok "Phase 7: Test suite lolos 100% PASS."
 }
 
@@ -2072,14 +3312,14 @@ phase8_cleanup_and_report() {
 		git diff --stat -- "${PATCH_FILES[@]}" "${DOCNOTE_FILE}" || true
 	fi
 
-	printf '\n[INFO] Patch OpenSSL 1.0.2zs selesai dengan sukses.\n\n'
+	printf '\n[INFO] Patch OpenSSL 1.0.2zt selesai dengan sukses.\n\n'
 	printf 'Snapshot backup tersedia di:\n  %s\n\n' "${BACKUP_DIR}"
 	printf 'Perintah verifikasi manual:\n'
 	printf '  git diff --stat\n'
 	printf '  grep -n "OPENSSL_VERSION_TEXT" crypto/opensslv.h\n'
 	printf '  cat %s\n\n' "${DOCNOTE_FILE}"
 	printf 'Perintah rollback otomatis:\n'
-	printf '  ./patch-openssl-1.0.2u-to-1.0.2zr.sh --rollback %s\n\n' "${BACKUP_DIR}"
+	printf '  ./patch-openssl-1.0.2u-to-1.0.2zt.sh --rollback %s\n\n' "${BACKUP_DIR}"
 	printf 'Perintah build & test manual:\n'
 	printf '  make clean || true\n'
 	printf '  ./config shared no-ssl2 no-ssl3 no-comp no-zlib no-weak-ssl-ciphers \
@@ -2092,8 +3332,9 @@ phase8_cleanup_and_report() {
 '
 	printf '  make depend\n'
 	# shellcheck disable=SC2016
-	printf '  make -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"\n'
-	printf '  make test\n\n'
+	printf '  make\n'
+	# shellcheck disable=SC2016
+	printf '  OPENSSL_CONF="${PWD}/apps/openssl.cnf" make test\n\n'
 
 	ok "Phase 8: Audit dan pelaporan selesai. Status: PASS."
 }

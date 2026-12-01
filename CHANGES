@@ -7,6 +7,24 @@
  https://github.com/openssl/openssl/commits/ and pick the appropriate
  release branch.
 
+ Changes between 1.0.2zs and 1.0.2zt [1 Dec 2026]
+
+  *) Fixed use-after-free in PEM_X509_INFO_read_bio() / PEM_X509_INFO_read()
+     when appending to a caller-supplied non-NULL stack fails mid-stream.
+     (CVE-2026-107493)
+     [Al Syundawy]
+
+  *) Fixed infinite loop in EC_KEY_generate_key() when given an EC group
+     with order <= 1.
+     (CVE-2026-107496)
+     [Al Syundawy]
+
+  *) Eliminated thread-safety data race in relative CRL distribution point
+     matching and enforced a per-certificate relative DP cap (MAX_DP_NAMES=16)
+     during X.509 CRL verification.
+     (CVE-2026-121482)
+     [Al Syundawy]
+
  Changes between 1.0.2zr and 1.0.2zs [29 Sep 2026]
 
   *) Fixed out-of-bounds read and state corruption in DTLS handshake
