@@ -263,10 +263,24 @@ cp -a .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/* .
 
 ### Automated Patching Engine Details
 
-- **[`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh)**: Dedicated engine for authentic `1.0.2zl` / `1.0.2zs` trees applying the 18 official delta CVE mitigations (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), regression tests, and `--rollback`.
-- **[`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh)**: Dedicated engine for `1.0.2u` (and `1.0.2zr` / `1.0.2zs`) trees applying all 42 cumulative official CVE mitigations (`2020–2026`), defense-in-depth hardening, and regression tests.
-- **[`patch.sh`](patch.sh)**: ShellCheck-clean wrapper providing unified CLI syntax (`--dry-run`, `--build`, `--test`, `--rollback`) that auto-detects `1.0.2zl`/`1.0.2zs`/`1.0.2zt` vs. `1.0.2u` source trees.
+- **[`patch-openssl-1.0.2zl-to-1.0.2zt.sh`](patch-openssl-1.0.2zl-to-1.0.2zt.sh)**: Dedicated engine for authentic `1.0.2zl` / `1.0.2zs` trees applying the 18 official delta CVE mitigations (`1.0.2zm`–`1.0.2zt`), defense-in-depth hardening (`CVE-2026-63072`, `CVE-2026-121482`), regression tests, `--version`, and atomic `--rollback` (with `DOCNOTE.md` state tracking).
+- **[`patch-openssl-1.0.2u-to-1.0.2zt.sh`](patch-openssl-1.0.2u-to-1.0.2zt.sh)**: Dedicated engine for `1.0.2u` (and `1.0.2zr` / `1.0.2zs`) trees applying all 42 cumulative official CVE mitigations (`2020–2026`), defense-in-depth hardening, regression tests, `--version`, and safe non-mutating `--dry-run`.
+- **[`patch.sh`](patch.sh)**: ShellCheck (`--norc`) & `shfmt`-clean dispatcher supporting `[OPTIONS] [SOURCE_DIR]` cross-directory invocation (`--dry-run`, `--build`, `--test`, `--rollback`, `--version`) that detects target versions strictly without silent downgrade fallbacks.
+- **Repository Shell Script Hardening**: All **42** genuine POSIX/Bash `*.sh` scripts across the repository (`patch*.sh`, `apps/CA.sh`, `tools/c89.sh`, `util/*`, `shlib/*`, `demos/*`, `crypto/threads/*`, `test/smime-certs/mksmime-certs.sh`) are hardened against CWE-426/427 empty library path colons, CWE-78 command injection, and CWE-377 static temp files, and pass `shellcheck --norc`, `shfmt -d`, and syntax checks cleanly (`util/bat.sh` remains untouched as legacy Perl).
 - Historical target scripts ([`patch-openssl-1.0.2zl-to-1.0.2zs.sh`](patch-openssl-1.0.2zl-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zs.sh`](patch-openssl-1.0.2u-to-1.0.2zs.sh), [`patch-openssl-1.0.2u-to-1.0.2zr.sh`](patch-openssl-1.0.2u-to-1.0.2zr.sh)) are strictly isolated to their named targets (`1.0.2zs` and `1.0.2zr` respectively) with distinct SHA-256 digests and downgrade protection.
+
+#### Release `1.0.2zt-u20261201-rev1` Asset Checksums (`SHA-256`)
+
+| Asset File | Size (Bytes) | SHA-256 Digest |
+| :--- | :---: | :--- |
+| `patch.sh` | 2,158 | `5f98f5c4a9cf26ee5ec9fca4b05ed45d0c8f8ed1cd74e2267a16d00e8e44e274` |
+| `patch-openssl-1.0.2u-to-1.0.2zt.sh` | 120,996 | `148b1e30b0a849e6ac78c10eeeb8ebed0ed9fcb906ad24797f291d6dde7a2e9e` |
+| `patch-openssl-1.0.2zl-to-1.0.2zt.sh` | 92,260 | `7dcb380f33b6beb2d043caac40b541f13c8ae30234ddd5e8c4ecd394f0af9096` |
+| `openssl-1.0.2zt-final-code-review.md` | 13,049 | `03402a07f5ee16cf4ac9c166d51a497511f55adca4e7fe7615bc8cdeaf8de1dc` |
+| `openssl-1.0.2u.tar.gz` | 5,355,412 | `ecd0c6ffb493dd06707d38b14bb4d8c2288bb7033735606569d8f90f89669d16` |
+| `openssl-1.0.2zl.tar.gz` | 5,375,345 | `065bb8e3c022390ab580f2df049e0cce48f4e0012f22a116448fa66631f9c40e` |
+
+> Historical scripts updated in `main` & `1.0.2zs-u20260929-rev1`: `patch-openssl-1.0.2u-to-1.0.2zr.sh` (`63a2a1f9be9dfc637dd9c3d4254d9788cceb7dd2a138cb2f515be6ba069e236b`), `patch-openssl-1.0.2u-to-1.0.2zs.sh` (`050b554f12a8af7259a67b45cd88a23710f030941b89509a00c0e8fc5d9a45f8`), and `patch-openssl-1.0.2zl-to-1.0.2zs.sh` (`e38b4ff30c6278669a3d53687b4cd10a91e3e7b97a34d6a72a1885eb85ba2467`).
 
 ---
 
@@ -490,7 +504,7 @@ Based on our comprehensive production audit ([`openssl-1.0.2zt-final-code-review
 | Dimension | Verification Evidence | Result |
 | :--- | :--- | :--- |
 | **1. Bug Review** | Boundary checks in DTLS buffer offsets; stack depth bounds in PEM reader; order <= 1 guards in EC keygen; thread-safe CRLDP lookups | :white_check_mark: PASSED |
-| **2. Syntax Review** | 100% ANSI C89 / ISO C90 compliant. All variable declarations scoped at block entry. ShellCheck & shfmt clean | :white_check_mark: PASSED |
+| **2. Syntax Review** | 100% ANSI C89 / ISO C90 compliant. All variable declarations scoped at block entry. 42/42 repository shell scripts pass `shellcheck --norc`, `shfmt -d`, and `bash -n`/`sh -n` | :white_check_mark: PASSED |
 | **3. Runtime Review** | Shared libraries link cleanly; version banner verified (`OpenSSL 1.0.2zt-alsyundawy-u20261201  1 Dec 2026`); 100% `make test` pass | :white_check_mark: PASSED |
 | **4. Logic Review** | DTLS write state machine protected during partial writes; caller PEM stack entries preserved across failure cleanup | :white_check_mark: PASSED |
 | **5. Memory Review** | CWE-416 (PEM stack UAF) eliminated; CWE-770 (`MAX_DP_NAMES=16`) enforced; CWE-125 eliminated; zero memory leaks across test passes | :white_check_mark: PASSED |
@@ -552,8 +566,12 @@ openssl-1.0.2/
 │   ├── d1_lib.c                           # DTLS timeout & event loop (Hardened CVE-2026-84782)
 │   ├── d1_pkt.c                           # DTLS packet processing & record buffering (Hardened)
 │   └── ssl_lib.c                          # Core TLS session & context management
-├── asset/                                 # Repository branding, flyers, and documentation media assets
-├── test/                                  # Test suites and regression verification harnesses
+├── apps/                                  # CLI tools & hardened CA helper (CA.sh)
+├── asset/                                 # Repository branding, 1.0.2zt flyer, and media assets
+├── shlib/                                 # Hardened platform shared-library builders (*.sh)
+├── test/                                  # Test suites, S/MIME fixtures, and regression harnesses
+├── tools/                                 # Compiler wrappers (POSIX-safe c89.sh)
+├── util/                                  # Hardened build & runtime wrappers (shlib_wrap.sh, etc.)
 ├── CHANGELOG.md                           # Detailed semantic changelog and CVE release breakdown
 ├── CHANGES                                # Legacy upstream chronological change notes
 ├── DOCNOTE.md                             # In-depth technical patch specifications & architecture
@@ -574,14 +592,14 @@ openssl-1.0.2/
 
 ## Manual Verification & Audit Checklist
 
-To independently verify all security markers and structural guards:
+To independently verify all security markers, structural guards, and shell scripts:
 
 ```bash
 # 1. Verify all ALSYUNDAWY security markers in C sources (Expected: >= 30)
-grep -R "ALSYUNDAWY-CVE-" crypto/ ssl/
+grep -r "ALSYUNDAWY-CVE-" crypto/ ssl/
 
 # 2. Verify CMS memory cleanup hardening markers
-grep -R "ALSYUNDAWY-HARDENING" crypto/cms
+grep -r "ALSYUNDAWY-HARDENING" crypto/cms
 
 # 3. Check runtime version text
 grep -n "OPENSSL_VERSION_TEXT" crypto/opensslv.h
@@ -589,6 +607,9 @@ grep -n "OPENSSL_VERSION_TEXT" crypto/opensslv.h
 # 4. Verify PKCS7 safe cleanup loop (no unchecked BIO_free_all)
 awk '/int PKCS7_verify\(/ {infunc=1} infunc {print NR ":" $0} /^}/ && infunc {infunc=0}' \
   crypto/pkcs7/pk7_smime.c | grep -E 'BIO_free_all\(p7bio\)|while \(p7bio != NULL && p7bio != indata\)'
+
+# 5. Verify all 42 genuine shell scripts (excluding util/bat.sh Perl script)
+find . -name '*.sh' -not -path './.git/*' -not -path './util/bat.sh' -exec shellcheck --norc {} +
 ```
 
 ---
