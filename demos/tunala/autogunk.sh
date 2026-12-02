@@ -13,11 +13,13 @@
 # Also, sometimes these autobits things generate bizarre output (looking like
 # errors). So I direct everything "elsewhere" ...
 
-(aclocal
-autoheader
-libtoolize --copy --force
-automake --foreign --add-missing --copy
-autoconf) 1> /dev/null 2>&1
+(
+	aclocal
+	autoheader
+	libtoolize --copy --force
+	automake --foreign --add-missing --copy
+	autoconf
+) 1>/dev/null 2>&1
 
 # Move the "no-autotools" Makefile out of the way
 if test ! -f Makefile.plain; then

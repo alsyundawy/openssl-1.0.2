@@ -1,10 +1,14 @@
 #!/bin/sh
 
-HERE="`echo $0 | sed -e 's|[^/]*$||'`"
+case "$0" in
+*/*) HERE="${0%/*}/" ;;
+*) HERE="" ;;
+esac
 OPENSSL="${HERE}../apps/openssl"
 
-if [ -d "${HERE}../engines" -a "x$OPENSSL_ENGINES" = "x" ]; then
-	OPENSSL_ENGINES="${HERE}../engines"; export OPENSSL_ENGINES
+if [ -d "${HERE}../engines" ] && [ -z "${OPENSSL_ENGINES:-}" ]; then
+	OPENSSL_ENGINES="${HERE}../engines"
+	export OPENSSL_ENGINES
 fi
 
 if [ -x "${OPENSSL}.exe" ]; then
@@ -15,12 +19,13 @@ if [ -x "${OPENSSL}.exe" ]; then
 	# *all* possible situations is to copy newly built .DLLs to apps/
 	# and test/, which is now done elsewhere... The $PATH is adjusted
 	# for backward compatibility (and nostagical reasons:-).
-	if [ "$OSTYPE" != msdosdjgpp ]; then
-		PATH="${HERE}..:$PATH"; export PATH
+	if [ -z "${DJGPP:-}" ]; then
+		PATH="${HERE}..${PATH:+:$PATH}"
+		export PATH
 	fi
 	exec "${OPENSSL}.exe" "$@"
-elif [ -x "${OPENSSL}" -a -x "${HERE}shlib_wrap.sh" ]; then
+elif [ -x "${OPENSSL}" ] && [ -x "${HERE}shlib_wrap.sh" ]; then
 	exec "${HERE}shlib_wrap.sh" "${OPENSSL}" "$@"
 else
-	exec "${OPENSSL}" "$@"	# hope for the best...
+	exec "${OPENSSL}" "$@" # hope for the best...
 fi

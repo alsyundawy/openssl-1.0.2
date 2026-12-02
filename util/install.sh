@@ -9,11 +9,9 @@
 # from scratch.
 #
 
-
 # set DOITPROG to echo to test this script
 
 doit="${DOITPROG:-}"
-
 
 # put in absolute paths if you don't have them in your path; or use env. vars.
 
@@ -26,83 +24,101 @@ stripprog="${STRIPPROG:-strip}"
 rmprog="${RMPROG:-rm}"
 
 instcmd="$mvprog"
-chmodcmd=""
-chowncmd=""
-chgrpcmd=""
 stripcmd=""
-rmcmd="$rmprog -f"
 src=""
 dst=""
 
-while [ x"$1" != x ]; do
-    case $1 in
-	-c) instcmd="$cpprog"
-	    shift
-	    continue;;
+do_run() {
+	if [ -n "$doit" ]; then
+		"$doit" "$@"
+	else
+		"$@"
+	fi
+}
 
-	-m) chmodcmd="$chmodprog $2"
-	    shift
-	    shift
-	    continue;;
+while [ -n "${1:-}" ]; do
+	case "$1" in
+	-c)
+		instcmd="$cpprog"
+		shift
+		continue
+		;;
 
-	-o) chowncmd="$chownprog $2"
-	    shift
-	    shift
-	    continue;;
+	-m)
+		[ $# -ge 2 ] || {
+			echo "install: -m requires an argument" >&2
+			exit 1
+		}
+		chmodmode="$2"
+		shift 2
+		continue
+		;;
 
-	-g) chgrpcmd="$chgrpprog $2"
-	    shift
-	    shift
-	    continue;;
+	-o)
+		[ $# -ge 2 ] || {
+			echo "install: -o requires an argument" >&2
+			exit 1
+		}
+		chownuser="$2"
+		shift 2
+		continue
+		;;
 
-	-s) stripcmd="$stripprog"
-	    shift
-	    continue;;
+	-g)
+		[ $# -ge 2 ] || {
+			echo "install: -g requires an argument" >&2
+			exit 1
+		}
+		chgrpgroup="$2"
+		shift 2
+		continue
+		;;
 
-	*)  if [ x"$src" = x ]
-	    then
-		src=$1
-	    else
-		dst=$1
-	    fi
-	    shift
-	    continue;;
-    esac
+	-s)
+		stripcmd="$stripprog"
+		shift
+		continue
+		;;
+
+	*)
+		if [ -z "$src" ]; then
+			src="$1"
+		else
+			dst="$1"
+		fi
+		shift
+		continue
+		;;
+	esac
 done
 
-if [ x"$src" = x ]
-then
+if [ -z "$src" ]; then
 	echo "install:  no input file specified"
 	exit 1
 fi
 
-if [ x"$dst" = x ]
-then
+if [ -z "$dst" ]; then
 	echo "install:  no destination specified"
 	exit 1
 fi
 
-
 # if destination is a directory, append the input filename; if your system
 # does not like double slashes in filenames, you may need to add some logic
 
-if [ -d $dst ]
-then
-	dst="$dst"/`basename $src`
+if [ -d "$dst" ]; then
+	dst="$dst/$(basename -- "$src")"
 fi
-
 
 # get rid of the old one and mode the new one in
 
-$doit $rmcmd $dst
-$doit $instcmd $src $dst
-
+do_run "$rmprog" -f -- "$dst"
+do_run "$instcmd" -- "$src" "$dst"
 
 # and set any options; do chmod last to preserve setuid bits
 
-if [ x"$chowncmd" != x ]; then $doit $chowncmd $dst; fi
-if [ x"$chgrpcmd" != x ]; then $doit $chgrpcmd $dst; fi
-if [ x"$stripcmd" != x ]; then $doit $stripcmd $dst; fi
-if [ x"$chmodcmd" != x ]; then $doit $chmodcmd $dst; fi
+if [ -n "${chownuser:-}" ]; then do_run "$chownprog" "$chownuser" -- "$dst"; fi
+if [ -n "${chgrpgroup:-}" ]; then do_run "$chgrpprog" "$chgrpgroup" -- "$dst"; fi
+if [ -n "$stripcmd" ]; then do_run "$stripcmd" -- "$dst"; fi
+if [ -n "${chmodmode:-}" ]; then do_run "$chmodprog" "$chmodmode" -- "$dst"; fi
 
 exit 0

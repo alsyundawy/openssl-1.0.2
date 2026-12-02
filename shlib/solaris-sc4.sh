@@ -1,42 +1,70 @@
 #!/bin/sh
+set -eu
 
 major="1"
 
 slib=libssl
-sh_slib=$slib.so.$major
+sh_slib="${slib}.so.${major}"
 
 clib=libcrypto
-sh_clib=$clib.so.$major
+sh_clib="${clib}.so.${major}"
 
-echo collecting all object files for $clib.so
-OBJS=
-find . -name \*.o -print > allobjs
-for obj in `ar t libcrypto.a`
-do
-	OBJS="$OBJS `grep $obj allobjs`"
-done
+allobjs=$(mktemp "${TMPDIR:-/tmp}/openssl-allobjs.XXXXXX")
+objlist=$(mktemp "${TMPDIR:-/tmp}/openssl-objlist.XXXXXX")
+trap 'rm -f -- "$allobjs" "$objlist"' EXIT INT TERM
 
-echo linking $clib.so
-cc -G -o $sh_clib -h $sh_clib $OBJS -lnsl -lsocket
+find . -name '*.o' -print >"$allobjs"
 
-rm -f $clib.so
-ln -s $sh_clib $clib.so
+link_shlib() {
+	archive=$1
+	soname=$2
+	link_name=$3
+	extra1=$4
+	extra2=$5
 
-echo collecting all object files for $slib.so
-OBJS=
-for obj in `ar t libssl.a`
-do
-	OBJS="$OBJS `grep $obj allobjs`"
-done
+	ar t "$archive" | awk '
+		NR == FNR {
+			n = split($0, parts, "/")
+			base = parts[n]
+			if (!(base in by_base)) {
+				by_base[base] = $0
+			} else {
+				by_base[base] = by_base[base] "\n" $0
+			}
+			next
+		}
+		$0 in by_base {
+			print by_base[$0]
+		}
+	' "$allobjs" - >"$objlist"
 
-echo linking $slib.so
-cc -G -o $sh_slib -h $sh_slib $OBJS -L. -lcrypto
-	
-rm -f $slib.so
-ln -s $sh_slib $slib.so
+	set --
+	while IFS= read -r obj; do
+		if [ -n "$obj" ]; then
+			set -- "$@" "$obj"
+		fi
+	done <"$objlist"
 
-rm -f allobjs
+	if [ "$#" -eq 0 ]; then
+		printf '%s: no matching object files found for %s\n' "$0" "$archive" >&2
+		exit 1
+	fi
 
-mv libRSAglue.a libRSAglue.a.orig
-mv libcrypto.a  libcrypto.a.orig
-mv libssl.a     libssl.a.orig 
+	cc -G -o "$soname" -h "$soname" "$@" "$extra1" "$extra2"
+	rm -f -- "$link_name"
+	ln -s "$soname" "$link_name"
+}
+
+echo "collecting all object files for ${clib}.so"
+echo "linking ${clib}.so"
+link_shlib libcrypto.a "$sh_clib" "${clib}.so" -lnsl -lsocket
+
+echo "collecting all object files for ${slib}.so"
+echo "linking ${slib}.so"
+link_shlib libssl.a "$sh_slib" "${slib}.so" -L. -lcrypto
+
+if [ -f libRSAglue.a ]; then
+	mv libRSAglue.a libRSAglue.a.orig
+fi
+mv libcrypto.a libcrypto.a.orig
+mv libssl.a libssl.a.orig

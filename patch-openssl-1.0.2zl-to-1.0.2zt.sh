@@ -28,7 +28,9 @@ set -Eeuo pipefail
 
 SCRIPT_NAME="$(basename "$0")"
 SCRIPT_VERSION="1.0.2zt-u20261201-rev1"
+ORIG_PWD="${PWD}"
 ROOT="${PWD}"
+ROOT_SET=0
 DO_BUILD=0
 DO_TEST=0
 DRY_RUN=0
@@ -85,6 +87,7 @@ die() {
 on_error() {
 	local exit_code=$?
 	local line_no=$1
+	trap - ERR
 	warn "Terjadi kegagalan pada baris ${line_no} (exit code: ${exit_code})."
 	if [[ -n "${AUTO_ROLLBACK_DIR}" && -d "${AUTO_ROLLBACK_DIR}" ]]; then
 		warn "Memulai automatic rollback dari snapshot: ${AUTO_ROLLBACK_DIR}"
@@ -142,6 +145,11 @@ Opsi yang tersedia:
   -h, --help           Tampilkan bantuan ini
   -v, --version        Tampilkan versi script
 
+Variabel Lingkungan:
+  DRY_RUN=1            Sama dengan --dry-run
+  DO_BUILD=1           Sama dengan --build
+  DO_TEST=1            Sama dengan --test
+
 Contoh penggunaan:
   ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --dry-run
   ./patch-openssl-1.0.2zl-to-1.0.2zt.sh --build --test
@@ -164,7 +172,7 @@ while [[ $# -gt 0 ]]; do
 		shift
 		;;
 	-r | --rollback)
-		[[ $# -ge 2 ]] || die "Opsi --rollback membutuhkan path direktori backup."
+		[[ $# -ge 2 && -n $2 ]] || die "Opsi --rollback membutuhkan path direktori backup."
 		ROLLBACK_DIR="$2"
 		shift 2
 		;;
@@ -180,15 +188,24 @@ while [[ $# -gt 0 ]]; do
 		die "Opsi tidak dikenal: $1 (Gunakan --help untuk panduan)"
 		;;
 	*)
+		[[ ${ROOT_SET} -eq 0 ]] || die "Terlalu banyak argumen direktori (maksimum 1): $1"
 		ROOT="$1"
+		ROOT_SET=1
 		shift
 		;;
 	esac
 done
 
+[[ ${DRY_RUN:-0} == "1" ]] && DRY_RUN=1
+[[ ${DO_BUILD:-0} == "1" ]] && DO_BUILD=1
+[[ ${DO_TEST:-0} == "1" ]] && DO_TEST=1
+
 cd "${ROOT}" || die "Tidak dapat mengakses root directory: ${ROOT}"
 
 if [[ -n "${ROLLBACK_DIR}" ]]; then
+	if [[ ! -d "${ROLLBACK_DIR}" && -d "${ORIG_PWD}/${ROLLBACK_DIR}" ]]; then
+		ROLLBACK_DIR="${ORIG_PWD}/${ROLLBACK_DIR}"
+	fi
 	perform_rollback "${ROLLBACK_DIR}"
 fi
 
@@ -2935,6 +2952,10 @@ phase6_build() {
 		return 0
 	fi
 
+	if [[ ! -f Makefile ]]; then
+		log "Makefile belum ada; menjalankan ./config hardening flags..."
+		KERNEL_BITS=64 env -u CPPFLAGS -u LDFLAGS ./config shared no-ssl2 no-ssl3 no-comp no-zlib no-weak-ssl-ciphers -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 -Wformat -Wformat-security -DOPENSSL_NO_HEARTBEATS
+	fi
 	log "Memulai re-kompilasi serial pustaka OpenSSL 1.0.2zt..."
 	env -u CPPFLAGS -u LDFLAGS make depend || true
 	env -u CPPFLAGS -u LDFLAGS make

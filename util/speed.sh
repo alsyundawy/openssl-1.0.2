@@ -29,11 +29,13 @@ apps/ssleay speed rc4 >speed.3l
 
 perl Configure b2-is-ri-dp
 /bin/rm -f crypto/idea/i_*.o crypto/rc4/*.o crypto/des/ecb_enc.o crypto/bn/bn*.o
+make
 apps/ssleay speed rsa rc4 idea des >speed.4l
 
-cat speed.1 >speed.log
-cat speed.1l >>speed.log
-perl util/sp-diff.pl speed.1l speed.2l >>speed.log
-perl util/sp-diff.pl speed.1l speed.3l >>speed.log
-perl util/sp-diff.pl speed.1l speed.4l >>speed.log
-
+{
+	cat speed.1
+	cat speed.1l
+	perl util/sp-diff.pl speed.1l speed.2l
+	perl util/sp-diff.pl speed.1l speed.3l
+	perl util/sp-diff.pl speed.1l speed.4l
+} >speed.log

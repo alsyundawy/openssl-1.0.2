@@ -31,7 +31,11 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
+SCRIPT_NAME="$(basename "$0")"
+SCRIPT_VERSION="1.0.2zr-u20260825-rev5"
+ORIG_PWD="${PWD}"
 ROOT="${PWD}"
+ROOT_SET=0
 DO_BUILD=0
 DO_TEST=0
 DRY_RUN=0
@@ -59,6 +63,7 @@ Options:
   -b, --build              Run production hardened compilation after patching.
   -t, --test               Execute test suite after patching (or building).
   -r, --rollback DIR       Safely restore modified files from a designated backup directory.
+  -v, --version            Display script version and exit.
 
 Environment Variables:
   DRY_RUN=1                Equivalent to --dry-run.
@@ -92,8 +97,12 @@ while [[ $# -gt 0 ]]; do
 		DO_TEST=1
 		shift
 		;;
+	-v | --version)
+		printf '%s version %s\n' "${SCRIPT_NAME}" "${SCRIPT_VERSION}"
+		exit 0
+		;;
 	-r | --rollback)
-		[[ $# -ge 2 ]] || die "Opsi --rollback membutuhkan path direktori backup."
+		[[ $# -ge 2 && -n $2 ]] || die "Opsi --rollback membutuhkan path direktori backup."
 		ROLLBACK_DIR="$2"
 		shift 2
 		;;
@@ -101,7 +110,9 @@ while [[ $# -gt 0 ]]; do
 		die "Opsi tidak dikenal: $1 (gunakan --help untuk bantuan)"
 		;;
 	*)
+		[[ ${ROOT_SET} -eq 0 ]] || die "Terlalu banyak argumen direktori (maksimum 1): $1"
 		ROOT="$1"
+		ROOT_SET=1
 		shift
 		;;
 	esac
@@ -155,6 +166,10 @@ perform_rollback() {
 		cp -a "${bdir}/${DOCNOTE_FILE}" "${DOCNOTE_FILE}"
 		ok "Dipulihkan: ${DOCNOTE_FILE}"
 		restored=$((restored + 1))
+	elif [[ -f "${bdir}/.docnote_was_absent" && -f "${DOCNOTE_FILE}" ]]; then
+		rm -f "${DOCNOTE_FILE}"
+		ok "Dihapus (file baru pra-patch tidak ada): ${DOCNOTE_FILE}"
+		restored=$((restored + 1))
 	fi
 
 	ok "Pemulihan selesai. Total file dipulihkan: ${restored}"
@@ -164,6 +179,7 @@ perform_rollback() {
 on_error() {
 	local exit_code=$?
 	local line_no=$1
+	trap - ERR
 	warn "Terjadi kegagalan pada baris ${line_no} (exit code: ${exit_code})."
 	if [[ ${BACKUP_CREATED} -eq 1 && -d "${BACKUP_DIR}" ]]; then
 		warn "Memulai automatic rollback dari snapshot: ${BACKUP_DIR}"
@@ -175,6 +191,8 @@ on_error() {
 		done
 		if [[ -f "${BACKUP_DIR}/${DOCNOTE_FILE}" ]]; then
 			cp -a "${BACKUP_DIR}/${DOCNOTE_FILE}" "${DOCNOTE_FILE}"
+		elif [[ -f "${BACKUP_DIR}/.docnote_was_absent" && -f "${DOCNOTE_FILE}" ]]; then
+			rm -f "${DOCNOTE_FILE}"
 		fi
 		warn "Rollback darurat selesai. Keadaan file dikembalikan."
 	fi
@@ -184,6 +202,9 @@ on_error() {
 trap 'on_error ${LINENO}' ERR
 
 if [[ -n ${ROLLBACK_DIR} ]]; then
+	if [[ ! -d ${ROLLBACK_DIR} && -d "${ORIG_PWD}/${ROLLBACK_DIR}" ]]; then
+		ROLLBACK_DIR="${ORIG_PWD}/${ROLLBACK_DIR}"
+	fi
 	perform_rollback "${ROLLBACK_DIR}"
 fi
 
@@ -278,6 +299,8 @@ phase3_backup() {
 
 	if [[ -f ${DOCNOTE_FILE} ]]; then
 		cp -a "${DOCNOTE_FILE}" "${BACKUP_DIR}/${DOCNOTE_FILE}"
+	else
+		: >"${BACKUP_DIR}/.docnote_was_absent"
 	fi
 
 	ok "Phase 3: Backup tersimpan aman di: ${BACKUP_DIR}"
@@ -1629,7 +1652,7 @@ Verify all security markers in the source files:
 
 ```bash
 # 1. Inspect ALSYUNDAWY CVE markers (expected: >= 16 instances)
-grep -R "ALSYUNDAWY-CVE-" crypto/ ssl/
+grep -r "ALSYUNDAWY-CVE-" crypto/ ssl/
 
 # 2. Inspect CMS memory cleansing markers
 grep -R "ALSYUNDAWY-HARDENING" crypto/cms
@@ -1803,6 +1826,11 @@ phase6_build() {
 		return 0
 	fi
 
+	if [[ ${DRY_RUN} -eq 1 ]]; then
+		ok "[DRY-RUN] Kompilasi dilewati dalam mode dry-run."
+		return 0
+	fi
+
 	log "Menjalankan konfigurasi build dengan hardening flags..."
 	make clean || true
 
@@ -1824,6 +1852,11 @@ phase7_test() {
 
 	if [[ ${DO_TEST} -ne 1 && ${DO_BUILD} -ne 1 ]]; then
 		log "Test suite tidak diminta (gunakan --test untuk test otomatis)."
+		return 0
+	fi
+
+	if [[ ${DRY_RUN} -eq 1 ]]; then
+		ok "[DRY-RUN] Test suite dilewati dalam mode dry-run."
 		return 0
 	fi
 

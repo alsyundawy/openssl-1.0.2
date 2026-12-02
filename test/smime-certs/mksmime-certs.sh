@@ -1,10 +1,13 @@
 #!/bin/sh
+set -eu
 
 # Utility to recreate S/MIME certificates
 
 OPENSSL=../../apps/openssl
 OPENSSL_CONF=./ca.cnf
 export OPENSSL_CONF
+
+trap 'rm -f req.pem ecp.pem ecp2.pem dsap.pem dhp.pem dhpub.pem smtmp.pem smroot.srl' EXIT INT TERM
 
 # Root CA: create certificate directly
 CN="Test S/MIME RSA Root" $OPENSSL req -config ca.cnf -x509 -nodes \

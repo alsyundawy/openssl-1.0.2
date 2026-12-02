@@ -1,39 +1,57 @@
 #!/bin/sh
 
-[ $# -ne 0 ] || set -x		# debug mode without arguments:-)
+if [ $# -eq 0 ]; then
+	echo "Usage: $0 command [args...]" >&2
+	exit 1
+fi
 
-THERE="`echo $0 | sed -e 's|[^/]*$||' 2>/dev/null`.."
-[ -d "${THERE}" ] || exec "$@"	# should never happen...
+case "$0" in
+*/*) THERE="${0%/*}/.." ;;
+*) THERE=".." ;;
+esac
+[ -d "${THERE}" ] || exec "$@" # should never happen...
 
 # Alternative to this is to parse ${THERE}/Makefile...
 LIBCRYPTOSO="${THERE}/libcrypto.so"
+LIBSSLSO="${THERE}/libssl.so"
 if [ -f "$LIBCRYPTOSO" ]; then
-    while [ -h "$LIBCRYPTOSO" ]; do
-	LIBCRYPTOSO="${THERE}/`ls -l "$LIBCRYPTOSO" | sed -e 's|.*\-> ||'`"
-    done
-    SOSUFFIX=`echo ${LIBCRYPTOSO} | sed -e 's|.*\.so||' 2>/dev/null`
-    LIBSSLSO="${THERE}/libssl.so${SOSUFFIX}"
+	while [ -h "$LIBCRYPTOSO" ]; do
+		link_target="$(readlink "$LIBCRYPTOSO" 2>/dev/null || perl -le 'print(readlink(shift) || "")' "$LIBCRYPTOSO" 2>/dev/null || true)"
+		[ -n "$link_target" ] || break
+		case "$link_target" in
+		/*) LIBCRYPTOSO="$link_target" ;;
+		*) LIBCRYPTOSO="${THERE}/${link_target}" ;;
+		esac
+	done
+	case "${LIBCRYPTOSO}" in
+	*.so*) SOSUFFIX="${LIBCRYPTOSO##*.so}" ;;
+	*) SOSUFFIX="${LIBCRYPTOSO}" ;;
+	esac
+	LIBSSLSO="${THERE}/libssl.so${SOSUFFIX}"
 fi
 
-SYSNAME=`(uname -s) 2>/dev/null`;
+preload_var=""
+SYSNAME="$( (uname -s) 2>/dev/null)"
 case "$SYSNAME" in
-SunOS|IRIX*)
+SunOS | IRIX*)
 	# SunOS and IRIX run-time linkers evaluate alternative
 	# variables depending on target ABI...
 	rld_var=LD_LIBRARY_PATH
-	case "`(/usr/bin/file "$LIBCRYPTOSO") 2>/dev/null`" in
-	*ELF\ 64*SPARC*|*ELF\ 64*AMD64*)
-		[ -n "$LD_LIBRARY_PATH_64" ] && rld_var=LD_LIBRARY_PATH_64
-		LD_PRELOAD_64="$LIBCRYPTOSO $LIBSSLSO"; export LD_PRELOAD_64
+	case "$( (/usr/bin/file "$LIBCRYPTOSO") 2>/dev/null)" in
+	*ELF\ 64*SPARC* | *ELF\ 64*AMD64*)
+		[ -n "${LD_LIBRARY_PATH_64:-}" ] && rld_var=LD_LIBRARY_PATH_64
+		LD_PRELOAD_64="$LIBCRYPTOSO $LIBSSLSO"
+		export LD_PRELOAD_64
 		preload_var=LD_PRELOAD_64
 		;;
-	*ELF\ 32*SPARC*|*ELF\ 32*80386*)
+	*ELF\ 32*SPARC* | *ELF\ 32*80386*)
 		# We only need to change LD_PRELOAD_32 and LD_LIBRARY_PATH_32
 		# on a multi-arch system.  Otherwise, trust the fallbacks.
 		if [ -f /lib/64/ld.so.1 ]; then
-		    [ -n "$LD_LIBRARY_PATH_32" ] && rld_var=LD_LIBRARY_PATH_32
-		    LD_PRELOAD_32="$LIBCRYPTOSO $LIBSSLSO"; export LD_PRELOAD_32
-		    preload_var=LD_PRELOAD_32
+			[ -n "${LD_LIBRARY_PATH_32:-}" ] && rld_var=LD_LIBRARY_PATH_32
+			LD_PRELOAD_32="$LIBCRYPTOSO $LIBSSLSO"
+			export LD_PRELOAD_32
+			preload_var=LD_PRELOAD_32
 		fi
 		;;
 	# Why are newly built .so's preloaded anyway? Because run-time
@@ -43,45 +61,77 @@ SunOS|IRIX*)
 	# newly built .so's we trick run-time linker to fail to find
 	# the installed .so by setting _RLD_ROOT variable.
 	*ELF\ 32*MIPS*)
-		#_RLD_LIST="$LIBCRYPTOSO:$LIBSSLSO:DEFAULT"; export _RLD_LIST
-		_RLD_ROOT=/no/such/dir; export _RLD_ROOT
-		eval $rld_var=\"/usr/lib'${'$rld_var':+:$'$rld_var'}'\"
+		_RLD_ROOT=/no/such/dir
+		export _RLD_ROOT
+		LD_LIBRARY_PATH="/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+		export LD_LIBRARY_PATH
 		preload_var=_RLD_LIST
 		;;
 	*ELF\ N32*MIPS*)
-		[ -n "$LD_LIBRARYN32_PATH" ] && rld_var=LD_LIBRARYN32_PATH
-		#_RLDN32_LIST="$LIBCRYPTOSO:$LIBSSLSO:DEFAULT"; export _RLDN32_LIST
-		_RLDN32_ROOT=/no/such/dir; export _RLDN32_ROOT
-		eval $rld_var=\"/usr/lib32'${'$rld_var':+:$'$rld_var'}'\"
+		[ -n "${LD_LIBRARYN32_PATH:-}" ] && rld_var=LD_LIBRARYN32_PATH
+		_RLDN32_ROOT=/no/such/dir
+		export _RLDN32_ROOT
+		if [ "$rld_var" = LD_LIBRARYN32_PATH ]; then
+			LD_LIBRARYN32_PATH="/usr/lib32${LD_LIBRARYN32_PATH:+:$LD_LIBRARYN32_PATH}"
+		else
+			LD_LIBRARY_PATH="/usr/lib32${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+		fi
 		preload_var=_RLDN32_LIST
 		;;
 	*ELF\ 64*MIPS*)
-		[ -n "$LD_LIBRARY64_PATH"  ] && rld_var=LD_LIBRARY64_PATH
-		#_RLD64_LIST="$LIBCRYPTOSO:$LIBSSLSO:DEFAULT"; export _RLD64_LIST
-		_RLD64_ROOT=/no/such/dir; export _RLD64_ROOT
-		eval $rld_var=\"/usr/lib64'${'$rld_var':+:$'$rld_var'}'\"
+		[ -n "${LD_LIBRARY64_PATH:-}" ] && rld_var=LD_LIBRARY64_PATH
+		_RLD64_ROOT=/no/such/dir
+		export _RLD64_ROOT
+		if [ "$rld_var" = LD_LIBRARY64_PATH ]; then
+			LD_LIBRARY64_PATH="/usr/lib64${LD_LIBRARY64_PATH:+:$LD_LIBRARY64_PATH}"
+		else
+			LD_LIBRARY_PATH="/usr/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+		fi
 		preload_var=_RLD64_LIST
 		;;
 	esac
-	eval $rld_var=\"${THERE}'${'$rld_var':+:$'$rld_var'}'\"; export $rld_var
+	case "$rld_var" in
+	LD_LIBRARY_PATH)
+		LD_LIBRARY_PATH="${THERE}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+		export LD_LIBRARY_PATH
+		;;
+	LD_LIBRARY_PATH_64)
+		LD_LIBRARY_PATH_64="${THERE}${LD_LIBRARY_PATH_64:+:$LD_LIBRARY_PATH_64}"
+		export LD_LIBRARY_PATH_64
+		;;
+	LD_LIBRARY_PATH_32)
+		LD_LIBRARY_PATH_32="${THERE}${LD_LIBRARY_PATH_32:+:$LD_LIBRARY_PATH_32}"
+		export LD_LIBRARY_PATH_32
+		;;
+	LD_LIBRARYN32_PATH)
+		LD_LIBRARYN32_PATH="${THERE}${LD_LIBRARYN32_PATH:+:$LD_LIBRARYN32_PATH}"
+		export LD_LIBRARYN32_PATH
+		;;
+	LD_LIBRARY64_PATH)
+		LD_LIBRARY64_PATH="${THERE}${LD_LIBRARY64_PATH:+:$LD_LIBRARY64_PATH}"
+		export LD_LIBRARY64_PATH
+		;;
+	esac
 	unset rld_var
 	;;
-*)	LD_LIBRARY_PATH="${THERE}:$LD_LIBRARY_PATH"	# Linux, ELF HP-UX
-	DYLD_LIBRARY_PATH="${THERE}:$DYLD_LIBRARY_PATH"	# MacOS X
-	SHLIB_PATH="${THERE}:$SHLIB_PATH"		# legacy HP-UX
-	LIBPATH="${THERE}:$LIBPATH"			# AIX, OS/2
+*)
+	LD_LIBRARY_PATH="${THERE}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"       # Linux, ELF HP-UX
+	DYLD_LIBRARY_PATH="${THERE}${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" # MacOS X
+	SHLIB_PATH="${THERE}${SHLIB_PATH:+:$SHLIB_PATH}"                      # legacy HP-UX
+	LIBPATH="${THERE}${LIBPATH:+:$LIBPATH}"                               # AIX, OS/2
 	export LD_LIBRARY_PATH DYLD_LIBRARY_PATH SHLIB_PATH LIBPATH
 	# Even though $PATH is adjusted [for Windows sake], it doesn't
 	# necessarily does the trick. Trouble is that with introduction
 	# of SafeDllSearchMode in XP/2003 it's more appropriate to copy
 	# .DLLs in vicinity of executable, which is done elsewhere...
-	if [ "$OSTYPE" != msdosdjgpp ]; then
-		PATH="${THERE}:$PATH"; export PATH
+	if [ -z "${DJGPP:-}" ]; then
+		PATH="${THERE}${PATH:+:$PATH}"
+		export PATH
 	fi
 	;;
 esac
 
-if [ -f "$LIBCRYPTOSO" -a -z "$preload_var" ]; then
+if [ -f "$LIBCRYPTOSO" ] && [ -z "$preload_var" ]; then
 	# Following three lines are major excuse for isolating them into
 	# this wrapper script. Original reason for setting LD_PRELOAD
 	# was to make it possible to pass 'make test' when user linked
@@ -89,18 +139,18 @@ if [ -f "$LIBCRYPTOSO" -a -z "$preload_var" ]; then
 	# it into a script makes it possible to do so on multi-ABI
 	# platforms.
 	case "$SYSNAME" in
-	*BSD|QNX)	LD_PRELOAD="$LIBCRYPTOSO:$LIBSSLSO" ;;	# *BSD, QNX
-	*)	LD_PRELOAD="$LIBCRYPTOSO $LIBSSLSO" ;;	# SunOS, Linux, ELF HP-UX
+	*BSD | QNX) LD_PRELOAD="$LIBCRYPTOSO:$LIBSSLSO" ;; # *BSD, QNX
+	*) LD_PRELOAD="$LIBCRYPTOSO $LIBSSLSO" ;;          # SunOS, Linux, ELF HP-UX
 	esac
-	_RLD_LIST="$LIBCRYPTOSO:$LIBSSLSO:DEFAULT"	# Tru64, o32 IRIX
-	DYLD_INSERT_LIBRARIES="$LIBCRYPTOSO:$LIBSSLSO"	# MacOS X
+	_RLD_LIST="$LIBCRYPTOSO:$LIBSSLSO:DEFAULT"     # Tru64, o32 IRIX
+	DYLD_INSERT_LIBRARIES="$LIBCRYPTOSO:$LIBSSLSO" # MacOS X
 	export LD_PRELOAD _RLD_LIST DYLD_INSERT_LIBRARIES
 fi
 
-cmd="$1${EXE_EXT}"
+cmd="$1${EXE_EXT:-}"
 shift
 if [ $# -eq 0 ]; then
-	exec "$cmd"	# old sh, such as Tru64 4.x, fails to expand empty "$@"
+	exec "$cmd" # old sh, such as Tru64 4.x, fails to expand empty "$@"
 else
 	exec "$cmd" "$@"
 fi

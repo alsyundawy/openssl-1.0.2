@@ -14,27 +14,67 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 
-# Detect source tree version from crypto/opensslv.h if present
+die() {
+	printf '[FAIL] %s\n' "$*" >&2
+	exit 1
+}
+
+# Detect target OpenSSL source directory from optional positional CLI argument
+TARGET_DIR=""
+ARGS=("$@")
+i=0
+while [[ ${i} -lt ${#ARGS[@]} ]]; do
+	arg="${ARGS[${i}]}"
+	case "${arg}" in
+	-r | --rollback)
+		i=$((i + 2))
+		continue
+		;;
+	-h | --help | -v | --version | -d | --dry-run | -b | --build | -t | --test)
+		i=$((i + 1))
+		continue
+		;;
+	--)
+		i=$((i + 1))
+		if [[ ${i} -lt ${#ARGS[@]} && -z ${TARGET_DIR} ]]; then
+			TARGET_DIR="${ARGS[${i}]}"
+		fi
+		break
+		;;
+	-*)
+		i=$((i + 1))
+		continue
+		;;
+	*)
+		if [[ -z ${TARGET_DIR} ]]; then
+			TARGET_DIR="${arg}"
+		fi
+		i=$((i + 1))
+		;;
+	esac
+done
+
+[[ -n ${TARGET_DIR} ]] || TARGET_DIR="${PWD}"
+
+# Detect source tree version from target crypto/opensslv.h if present
 TARGET_SCRIPT=""
-if [[ -f "${SCRIPT_DIR}/crypto/opensslv.h" ]]; then
-	if grep -qE "1\.0\.2(zl|zs|zt)" "${SCRIPT_DIR}/crypto/opensslv.h" 2>/dev/null; then
-		TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2zl-to-1.0.2zt.sh"
+if [[ -f "${TARGET_DIR}/crypto/opensslv.h" ]]; then
+	if grep -qE "OpenSSL 1\.0\.2(zl|zs|zt)" "${TARGET_DIR}/crypto/opensslv.h" 2>/dev/null; then
+		if [[ -f "${SCRIPT_DIR}/patch-openssl-1.0.2zl-to-1.0.2zt.sh" ]]; then
+			TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2zl-to-1.0.2zt.sh"
+		else
+			TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zt.sh"
+		fi
+	else
+		TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zt.sh"
 	fi
+else
+	TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zt.sh"
 fi
 
-if [[ -z "${TARGET_SCRIPT}" || ! -f "${TARGET_SCRIPT}" ]]; then
-	if [[ -f "${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zt.sh" ]]; then
-		TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zt.sh"
-	elif [[ -f "${SCRIPT_DIR}/patch-openssl-1.0.2zl-to-1.0.2zt.sh" ]]; then
-		TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2zl-to-1.0.2zt.sh"
-	elif [[ -f "${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zs.sh" ]]; then
-		TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zs.sh"
-	else
-		TARGET_SCRIPT="${SCRIPT_DIR}/patch-openssl-1.0.2u-to-1.0.2zr.sh"
-	fi
-fi
+[[ -f ${TARGET_SCRIPT} ]] || die "Patch script target tidak ditemukan: ${TARGET_SCRIPT}"
 
 if [[ ! -x ${TARGET_SCRIPT} ]]; then
 	chmod +x "${TARGET_SCRIPT}" 2>/dev/null || true

@@ -1,8 +1,8 @@
-#!/usr/bin/sh
+#!/bin/sh
 #
 # Run this script from the OpenSSL root directory:
 # sh shlib/hpux10-cc.sh
-# 
+#
 # HP-UX (10.20) shared library installation:
 # Compile and install OpenSSL with best possible optimization:
 # - shared libraries are compiled and installed with +O4 optimization
@@ -30,19 +30,32 @@
 #
 # SITEFLAGS: site specific flags. I do use +DAportable, since I have to
 # support older PA1.1-type CPUs. Your mileage may vary.
-# +w1 enables enhanced warnings, useful when working with snaphots.
+# +w1 enables enhanced warnings, useful when working with snapshots.
 #
-SITEFLAGS="+DAportable +w1"
-#
-# Set the default additions to build with HP-UX.
-# -D_REENTRANT must/should be defined on HP-UX manually, since we do call
-# Configure directly.
-# +Oall increases the optimization done.
-#
-MYFLAGS="-D_REENTRANT +Oall $SITEFLAGS"
+set -eu
+
+# Default HP-UX compiler additions (-D_REENTRANT, +Oall) and site flags.
+set -- -D_REENTRANT +Oall +DAportable +w1
+
+tmp_sed=""
+cleanup_tmp() {
+	if [ -n "$tmp_sed" ]; then
+		rm -f -- "$tmp_sed"
+	fi
+}
+trap cleanup_tmp EXIT INT TERM
+
+rewrite_makefile() {
+	target=$1
+	sed_expr=$2
+	tmp_sed=$(mktemp "${target}.tmp.XXXXXX")
+	sed -e "$sed_expr" "$target" >"$tmp_sed"
+	mv -- "$tmp_sed" "$target"
+	tmp_sed=""
+}
 
 # Configure for pic and build the static pic libraries
-perl5 Configure no-shared hpux-parisc-cc-o4 +Z ${MYFLAGS}
+perl5 Configure no-shared hpux-parisc-cc-o4 +Z "$@"
 make clean
 make DIRS="crypto ssl"
 # Rename the static pic libs and build dynamic libraries from them
@@ -55,28 +68,29 @@ make -f shlib/Makefile.hpux10-cc
 
 # Copy the libraries to /usr/local/ssl/lib (they have to be in their
 # final location when linking applications).
-# If the directories are still there, no problem.
-mkdir /usr/local
-mkdir /usr/local/ssl
-mkdir /usr/local/ssl/lib
+mkdir -p /usr/local/ssl/lib
 chmod 444 lib*_pic.a
 chmod 555 lib*.sl.0.9.8
 cp -p lib*_pic.a lib*.sl.0.9.8 /usr/local/ssl/lib
-(cd /usr/local/ssl/lib ; ln -sf libcrypto.sl.0.9.8 libcrypto.sl ; ln -sf libssl.sl.0.9.8 libssl.sl)
+(
+	cd /usr/local/ssl/lib || exit 1
+	ln -sf libcrypto.sl.0.9.8 libcrypto.sl
+	ln -sf libssl.sl.0.9.8 libssl.sl
+)
 
 # Reconfigure without pic to compile the executables. Unfortunately, while
 # performing this task we have to recompile the library components, even
 # though we use the already installed shared libs anyway.
 #
-perl5 Configure no-shared hpux-parisc-cc-o4 ${MYFLAGS}
+perl5 Configure no-shared hpux-parisc-cc-o4 "$@"
 
 make clean
 
 # Hack the Makefiles to pick up the dynamic libraries during linking
 #
-sed 's/^PEX_LIBS=.*$/PEX_LIBS=-L\/usr\/local\/ssl\/lib/' Makefile.ssl >xxx; mv xxx Makefile.ssl
-sed 's/-L\.\.//' apps/Makefile.ssl >xxx; mv xxx apps/Makefile.ssl
-sed 's/-L\.\.//' test/Makefile.ssl >xxx; mv xxx test/Makefile.ssl
+rewrite_makefile Makefile.ssl 's/^PEX_LIBS=.*$/PEX_LIBS=-L\/usr\/local\/ssl\/lib/'
+rewrite_makefile apps/Makefile.ssl 's/-L\.\.//'
+rewrite_makefile test/Makefile.ssl 's/-L\.\.//'
 # Build the static libs and the executables in one make.
 make
 # Install everything
@@ -85,7 +99,7 @@ make install
 # Finally build the static libs with +O3. This time we only need the libraries,
 # once created, they are simply copied into place.
 #
-perl5 Configure no-shared hpux-parisc-cc ${MYFLAGS}
+perl5 Configure no-shared hpux-parisc-cc "$@"
 make clean
 make DIRS="crypto ssl"
 chmod 644 libcrypto.a libssl.a
