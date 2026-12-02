@@ -273,6 +273,7 @@ cp -a .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/* .
 
 | Asset File | Size (Bytes) | SHA-256 Digest |
 | :--- | :---: | :--- |
+| `openssl-1.0.2zt.tar.gz` | 5,428,388 | `8c172ee556fd77d7dd6f0c6575fbc5968020d1a89e61f6263d5cf84cb2e78ef0` |
 | `patch.sh` | 2,158 | `5f98f5c4a9cf26ee5ec9fca4b05ed45d0c8f8ed1cd74e2267a16d00e8e44e274` |
 | `patch-openssl-1.0.2u-to-1.0.2zt.sh` | 120,996 | `148b1e30b0a849e6ac78c10eeeb8ebed0ed9fcb906ad24797f291d6dde7a2e9e` |
 | `patch-openssl-1.0.2zl-to-1.0.2zt.sh` | 92,260 | `7dcb380f33b6beb2d043caac40b541f13c8ae30234ddd5e8c4ecd394f0af9096` |
@@ -280,7 +281,7 @@ cp -a .openssl102zt-from-zl-backup-YYYYMMDD-HHMMSS/* .
 | `openssl-1.0.2u.tar.gz` | 5,355,412 | `ecd0c6ffb493dd06707d38b14bb4d8c2288bb7033735606569d8f90f89669d16` |
 | `openssl-1.0.2zl.tar.gz` | 5,375,345 | `065bb8e3c022390ab580f2df049e0cce48f4e0012f22a116448fa66631f9c40e` |
 
-> Historical scripts updated in `main` & `1.0.2zs-u20260929-rev1`: `patch-openssl-1.0.2u-to-1.0.2zr.sh` (`63a2a1f9be9dfc637dd9c3d4254d9788cceb7dd2a138cb2f515be6ba069e236b`), `patch-openssl-1.0.2u-to-1.0.2zs.sh` (`050b554f12a8af7259a67b45cd88a23710f030941b89509a00c0e8fc5d9a45f8`), and `patch-openssl-1.0.2zl-to-1.0.2zs.sh` (`e38b4ff30c6278669a3d53687b4cd10a91e3e7b97a34d6a72a1885eb85ba2467`).
+> Historical `1.0.2zs-u20260929-rev1` release assets updated in sync: `openssl-1.0.2zs.tar.gz` (`5,420,741` bytes, `095ec86bae12cceb2ed54c8ef227f49549dba0450878df2c52d300f6a75cc104`), `patch-openssl-1.0.2u-to-1.0.2zr.sh` (`63a2a1f9be9dfc637dd9c3d4254d9788cceb7dd2a138cb2f515be6ba069e236b`), `patch-openssl-1.0.2u-to-1.0.2zs.sh` (`050b554f12a8af7259a67b45cd88a23710f030941b89509a00c0e8fc5d9a45f8`), and `patch-openssl-1.0.2zl-to-1.0.2zs.sh` (`e38b4ff30c6278669a3d53687b4cd10a91e3e7b97a34d6a72a1885eb85ba2467`).
 
 ---
 
